@@ -1,63 +1,62 @@
-use bootloader_api::info::FrameBuffer;
+// Tests and examples for the framebuffer
 
-use crate::mm::memory::BootInfoFrameAllocator;
+use crate::framebuffer::Framebuffer;
 
-pub struct Framebuffer {
-    front_buffer: *mut u32, // the actual framebuffer
-    back_buffer: *mut u32,
-    pub width: usize,
-    pub height: usize,
-    pub stride: usize,
-}
+pub fn test_framebuffer(fb: &mut Framebuffer) {
+    fb.flip();
 
-impl Framebuffer {
-    pub fn new(
-        mut fb: FrameBuffer,
-        allocator: &mut BootInfoFrameAllocator,
-        phys_mem_offset: u64,
-    ) -> Self {
-        let info = fb.info();
-        let front_buffer = fb.buffer_mut().as_mut_ptr() as *mut u32;
-        let width = info.width;
-        let height = info.height;
-        let stride = info.stride;
-
-        // Calculate pages needed
-        let buffer_size = stride * height * 4;
-        let pages_needed = (buffer_size + 4095) / 4096;
-
-        // Allocate pages directly from buddy allocator
-        let phys_addr = allocator
-            .allocate_contiguous(pages_needed)
-            .expect("Failed to allocate back buffer pages");
-        let virt_addr = phys_addr.start_address() + phys_mem_offset;
-        let back_buffer = virt_addr.as_u64() as *mut u32;
-
-        // Zero the buffer
-        unsafe {
-            core::ptr::write_bytes(back_buffer, 0, stride * height);
-        }
-
-        Self {
-            front_buffer,
-            back_buffer,
-            width,
-            height,
-            stride,
+    // First test: Fill the back buffer with a solid color (green)
+    unsafe {
+        let back_buffer = fb.get_back_buffer_ptr();
+        for y in 0..fb.height {
+            for x in 0..fb.width {
+                let offset = y * fb.stride + x;
+                *back_buffer.add(offset) = 0x00FF00; // Green
+            }
         }
     }
 
-    pub fn flip(&mut self) {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                self.back_buffer,
-                self.front_buffer,
-                self.stride * self.height,
-            );
+    fb.flip();
+
+    // Second test: Draw a diagonal line (red)
+    unsafe {
+        let back_buffer = fb.get_back_buffer_ptr();
+        for y in 0..fb.height {
+            let offset = y * fb.stride + y;
+            *back_buffer.add(offset) = 0xFF0000; // Red
         }
     }
 
-    pub fn get_back_buffer_ptr(&self) -> *mut u32 {
-        self.back_buffer
+    fb.flip();
+
+    // Third test: Draw a rectangle (blue)
+    unsafe {
+        let back_buffer = fb.get_back_buffer_ptr();
+        for y in 0..fb.height / 2 {
+            for x in 0..fb.width / 2 {
+                let offset = y * fb.stride + x;
+                *back_buffer.add(offset) = 0x0000FF; // Blue
+            }
+        }
     }
+
+    fb.flip();
+
+    // Fourth test: Draw a gradient
+    unsafe {
+        let back_buffer = fb.get_back_buffer_ptr();
+        for y in 0..400 {
+            for x in 0..400 {
+                let offset = (y + 200) * fb.stride + (x + 200);
+
+                let r = (x * 255 / 400) as u32;
+                let g = (y * 255 / 400) as u32;
+                let b = 0;
+                let color = (r << 16) | (g << 8) | b;
+                *back_buffer.add(offset) = color;
+            }
+        }
+    }
+
+    fb.flip();
 }

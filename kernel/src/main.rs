@@ -11,7 +11,8 @@ use core::panic::PanicInfo;
 use bootloader_api::{BootInfo, BootloaderConfig, config::Mapping, entry_point};
 
 use kernel::{
-    graphics::Framebuffer,
+    framebuffer::Framebuffer,
+    graphics::test_framebuffer,
     mm::{allocator, memory::BootInfoFrameAllocator, user::BuddyFrameAllocator},
     serial_println,
     tasks::{SCHEDULER, switch::switch_to_first_task, task::Task},
@@ -46,20 +47,7 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
 
     serial_println!("Testing graphics...");
 
-    framebuffer.flip();
-
-    // Write some pixels to the back buffer for testing
-    unsafe {
-        let back_buffer = framebuffer.get_back_buffer_ptr();
-        for y in 0..framebuffer.height {
-            for x in 0..framebuffer.width {
-                let offset = y * framebuffer.stride + x;
-                *back_buffer.add(offset) = 0x00FF00; // Green
-            }
-        }
-    }
-
-    framebuffer.flip();
+    test_framebuffer(&mut framebuffer);
 
     serial_println!("Initializing heap...");
 
