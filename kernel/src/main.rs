@@ -12,7 +12,7 @@ use bootloader_api::{BootInfo, BootloaderConfig, config::Mapping, entry_point};
 
 use kernel::{
     framebuffer::Framebuffer,
-    graphics::{intro, test_framebuffer},
+    graphics::test_framebuffer,
     mm::{allocator, memory::BootInfoFrameAllocator, user::BuddyFrameAllocator},
     serial_println,
     tasks::{SCHEDULER, switch::switch_to_first_task, task::Task},
@@ -150,10 +150,21 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
         elf_task.context.rip
     );
 
+    serial_println!("Creating kernel task...");
+
+    let kernel_task = Task::new_kernel(example_kernel_task);
+
+    serial_println!(
+        "Kernel Task {} created (entry=0x{:x})",
+        kernel_task.id,
+        kernel_task.context.rip
+    );
+
     {
         let mut scheduler = SCHEDULER.lock();
 
         scheduler.add_task(elf_task);
+        scheduler.add_task(kernel_task);
 
         serial_println!("Total tasks: {}", scheduler.task_count());
 
@@ -176,4 +187,17 @@ fn panic(info: &PanicInfo) -> ! {
     serial_println!("Error: {}\n", info);
 
     kernel::drivers::exit::exit_qemu(kernel::drivers::exit::QemuExitCode::Failed);
+}
+
+fn example_kernel_task() -> ! {
+    serial_println!("Hello from the kernel task!");
+
+    loop {
+        serial_println!("Kernel task is running...");
+
+        // Just burn some time
+        for _ in 0..100_000 {
+            core::hint::spin_loop();
+        }
+    }
 }

@@ -33,6 +33,7 @@ pub extern "C" fn timer_tick(context_ptr: *mut TaskContext) {
         } else {
             serial_print!(".");
         }
+
         drop(scheduler);
         end_interrupt();
         return;

@@ -1,6 +1,6 @@
 // Tests and examples for the framebuffer
 
-use crate::framebuffer::{self, Framebuffer};
+use crate::framebuffer::Framebuffer;
 
 pub fn test_framebuffer(fb: &mut Framebuffer) {
     fb.flip();
