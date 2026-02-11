@@ -12,7 +12,7 @@ use bootloader_api::{BootInfo, BootloaderConfig, config::Mapping, entry_point};
 
 use kernel::{
     framebuffer::Framebuffer,
-    graphics::test_framebuffer,
+    graphics::{intro, test_framebuffer},
     mm::{allocator, memory::BootInfoFrameAllocator, user::BuddyFrameAllocator},
     serial_println,
     tasks::{SCHEDULER, switch::switch_to_first_task, task::Task},
@@ -45,7 +45,23 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
         phys_mem_offset.as_u64(),
     );
 
-    serial_println!("Testing graphics...");
+    // serial_println!("Testing graphics...");
+
+    // for ticks in 0..100 {
+    //     intro(&mut framebuffer, ticks);
+    // }
+
+    // // Wait for a bit
+    // for _ in 0..250_000 {
+    //     // just burn some time
+    //     interrupts::without_interrupts(|| {});
+    // }
+
+    // for ticks in (0..50).rev() {
+    //     intro(&mut framebuffer, ticks * 2);
+    // }
+
+    // serial_println!("Done");
 
     test_framebuffer(&mut framebuffer);
 
