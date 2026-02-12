@@ -113,6 +113,7 @@ pub enum TaskState {
     Ready,
     Running,
     Blocked,
+    Sleeping,
 }
 
 /// A type representing user/kernel tasks

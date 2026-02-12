@@ -84,12 +84,19 @@ impl Scheduler {
             return None; // Nothing to switch to
         }
 
-        // Save current task as Ready
-        self.tasks[self.current].state = TaskState::Ready;
+        // Save current task as Ready if it was Running
+        if self.tasks[self.current].state == TaskState::Running {
+            self.tasks[self.current].state = TaskState::Ready;
+        }
         let old_context = &mut self.tasks[self.current].context as *mut TaskContext;
 
-        // Move to next task (round-robin)
-        self.current = (self.current + 1) % self.tasks.len();
+        // Find the next ready task, or return if none are ready
+        let mut next = (self.current + 1) % self.tasks.len();
+        while self.tasks[next].state != TaskState::Ready {
+            next = (next + 1) % self.tasks.len();
+        }
+
+        self.current = next;
 
         // Mark new task as Running
         self.tasks[self.current].state = TaskState::Running;
@@ -97,5 +104,43 @@ impl Scheduler {
         let new_kernel_stack = self.tasks[self.current].kernel_stack_top();
 
         Some((old_context, new_context, new_kernel_stack))
+    }
+
+    /// Get a reference to a task by its ID
+    pub fn get_task_by_id(&self, task_id: u64) -> Option<&Task> {
+        // TODO: use a hashmap
+        self.tasks.iter().find(|t| t.id == task_id)
+    }
+
+    /// Get a mutable reference to a task by its ID
+    pub fn get_task_by_id_mut(&mut self, task_id: u64) -> Option<&mut Task> {
+        // TODO: use a hashmap
+        self.tasks.iter_mut().find(|t| t.id == task_id)
+    }
+
+    /// Put a task to sleep
+    pub fn sleep_task(&mut self, task_id: u64) {
+        if let Some(task) = self.get_task_by_id_mut(task_id) {
+            task.state = TaskState::Sleeping;
+        }
+    }
+
+    /// Put the current task to sleep
+    pub fn sleep_current_task(&mut self) {
+        if let Some(current_id) = self.current_task_id() {
+            self.sleep_task(current_id);
+        }
+    }
+
+    /// Wake a sleeping task
+    pub fn wake_task(&mut self, task_id: u64) {
+        if let Some(task) = self.get_task_by_id_mut(task_id) {
+            task.state = TaskState::Ready;
+        }
+    }
+
+    /// Wake a sleeping task by its ID
+    pub fn wake_task_by_id(&mut self, task_id: u64) {
+        self.wake_task(task_id);
     }
 }
