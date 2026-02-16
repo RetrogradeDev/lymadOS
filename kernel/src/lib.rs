@@ -12,6 +12,7 @@ pub mod gdt;
 pub mod graphics;
 pub mod interrupts;
 pub mod mm;
+pub mod syscall;
 pub mod tasks;
 
 /// Initialize the kernel

@@ -14,43 +14,9 @@ use x86_64::{
     },
 };
 
-use crate::{gdt::GDT, serial_println};
+use crate::{gdt::GDT, serial_println, syscall};
 
 const SYSCALL_STACK_SIZE: usize = 4096 * 4; // 16 KiB
-
-/// User space address limit - addresses above this are kernel space
-/// Our kernel is mapped in the higher half, so user addresses should be below this
-const USER_SPACE_LIMIT: u64 = 0x0000_8000_0000_0000;
-
-/// Safely read a fixed-length buffer from user memory
-///
-/// Returns None if:
-/// - The pointer is in kernel space
-/// - The buffer would extend into kernel space
-fn read_user_bytes(ptr: u64, len: u64) -> Option<alloc::vec::Vec<u8>> {
-    use alloc::vec::Vec;
-
-    // Validate pointer is in user space
-    if ptr >= USER_SPACE_LIMIT || ptr == 0 {
-        return None;
-    }
-
-    // Check that the entire buffer is in user space
-    let end_addr = ptr.checked_add(len)?;
-    if end_addr > USER_SPACE_LIMIT {
-        return None;
-    }
-
-    let mut result = Vec::with_capacity(len as usize);
-
-    for i in 0..len {
-        let addr = ptr + i as u64;
-        let byte = unsafe { *(addr as *const u8) };
-        result.push(byte);
-    }
-
-    Some(result)
-}
 
 /// Kernel stack for syscall handler
 /// We need a dedicated stack because syscall does NOT switch RSP automatically
@@ -292,65 +258,12 @@ extern "C" fn syscall_entry(
     _arg5: u64,
 ) -> u64 {
     match syscall_num {
-        // Syscall 1: write - write string to fd
-        // arg1 = fd (1 = stdout)
-        // arg2 = pointer to the null-terminated string in user space
-        // arg3 = length of the string
-        // Returns: 0 on success, error code on failure
-        1 => {
-            if arg1 != 1 {
-                // Only stdout (fd=1) is supported for now
-                return 1; // EBADF - bad file descriptor
-            }
+        1 => syscall::write::syscall_entry(arg1, arg2, arg3),
 
-            match read_user_bytes(arg2, arg3) {
-                Some(msg) => {
-                    // Convert to string
-                    let msg = alloc::string::String::from_utf8_lossy(&msg);
+        // TODO: Figure out better syscall numbers
+        16 => syscall::port_in::syscall_entry(arg1),
+        17 => syscall::port_out::syscall_entry(arg1, arg2),
 
-                    serial_println!("[user] {}", msg);
-                    0 // Success
-                }
-                None => {
-                    serial_println!(
-                        "[kernel] write: invalid user pointer {:#x} or length {}",
-                        arg2,
-                        arg3
-                    );
-                    14 // EFAULT - bad address
-                }
-            }
-        }
-
-        // Syscall 2: write_bytes - write buffer with explicit length
-        // arg1 = fd (1 = stdout)
-        // arg2 = pointer to the buffer in user space
-        // arg3 = length of the buffer
-        // Returns: bytes written on success, -1 on failure
-        2 => {
-            if arg1 != 1 {
-                return u64::MAX; // EBADF
-            }
-
-            match read_user_bytes(arg2, arg3) {
-                Some(bytes) => {
-                    // Try to interpret as UTF-8, fall back to lossy conversion
-                    let msg = alloc::string::String::from_utf8_lossy(&bytes);
-                    serial_println!("[user] {}", msg);
-                    arg3 // Return bytes written
-                }
-                None => {
-                    serial_println!(
-                        "[kernel] write_bytes: invalid user pointer {:#x} or length {}",
-                        arg2,
-                        arg3
-                    );
-                    u64::MAX // Error
-                }
-            }
-        }
-
-        // Unknown syscall
         _ => {
             serial_println!("[kernel] Unknown syscall: num={}", syscall_num);
             u64::MAX // Return error
