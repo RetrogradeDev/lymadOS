@@ -1,5 +1,6 @@
 use crate::drivers::apic::end_interrupt;
 use crate::events::{Event, KeyboardEvent, push_event};
+use crate::irq;
 use pc_keyboard::{HandleControl, Keyboard, ScancodeSet1, layouts};
 use spin::{Lazy, Mutex};
 use x86_64::instructions::port::PortReadOnly;
@@ -28,6 +29,9 @@ pub extern "x86-interrupt" fn keyboard_interrupt_handler(_stack_frame: Interrupt
 
         push_event(Event::KeyboardEvent(event));
     }
+
+    // Signal that IRQ 1 (keyboard) fired — wakes tasks sleeping on wait_irq(1)
+    irq::notify_irq(1);
 
     // Acknowledge the interrupt
     end_interrupt();

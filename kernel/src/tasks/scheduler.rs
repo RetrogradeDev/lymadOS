@@ -1,18 +1,21 @@
 use crate::tasks::task::{Task, TaskContext, TaskState};
 use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 /// Simple round-robin scheduler
 // TODO: More advanced scheduling algorithms, task sleeping/waking, inter-task communication, etc.
 pub struct Scheduler {
     tasks: Vec<Task>,
+    waiting_for_irgs: HashMap<u8, Vec<u64>>, // Map each IRQ number to a list of task IDs waiting for it
     current: usize,
     initialized: bool,
 }
 
 impl Scheduler {
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             tasks: Vec::new(),
+            waiting_for_irgs: HashMap::new(),
             current: 0,
             initialized: false,
         }
@@ -132,6 +135,21 @@ impl Scheduler {
         }
     }
 
+    /// Put the current task to sleep until an IRQ occurs
+    pub fn sleep_task_irq(&mut self, task_id: u64, irq: u8) {
+        if let Some(task) = self.get_task_by_id_mut(task_id) {
+            task.state = TaskState::Sleeping;
+            self.waiting_for_irgs.entry(irq).or_default().push(task_id);
+        }
+    }
+
+    /// Put the current task to sleep until an IRQ occurs
+    pub fn sleep_current_task_irq(&mut self, irq: u8) {
+        if let Some(current_id) = self.current_task_id() {
+            self.sleep_task_irq(current_id, irq);
+        }
+    }
+
     /// Wake a sleeping task
     pub fn wake_task(&mut self, task_id: u64) {
         if let Some(task) = self.get_task_by_id_mut(task_id) {
@@ -139,8 +157,12 @@ impl Scheduler {
         }
     }
 
-    /// Wake a sleeping task by its ID
-    pub fn wake_task_by_id(&mut self, task_id: u64) {
-        self.wake_task(task_id);
+    // Wake all tasks sleeping on a specific IRQ
+    pub fn wake_tasks_irq(&mut self, irq: u8) {
+        if let Some(task_ids) = self.waiting_for_irgs.remove(&irq) {
+            for task_id in task_ids {
+                self.wake_task(task_id);
+            }
+        }
     }
 }

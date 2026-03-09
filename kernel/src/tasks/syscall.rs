@@ -264,6 +264,8 @@ extern "C" fn syscall_entry(
         16 => syscall::port_in::syscall_entry(arg1),
         17 => syscall::port_out::syscall_entry(arg1, arg2),
 
+        32 => syscall::wair_irq::syscall_entry(arg1 as u8),
+
         _ => {
             serial_println!("[kernel] Unknown syscall: num={}", syscall_num);
             u64::MAX // Return error

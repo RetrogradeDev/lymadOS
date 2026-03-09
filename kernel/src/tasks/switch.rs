@@ -6,6 +6,7 @@
 use core::arch::asm;
 
 use crate::drivers::apic::end_interrupt;
+use crate::irq;
 use crate::serial_print;
 use crate::tasks::{SCHEDULER, task::TaskContext};
 
@@ -43,6 +44,10 @@ pub extern "C" fn timer_tick(context_ptr: *mut TaskContext) {
     if let Some(task_id) = scheduler.current_task_id() {
         serial_print!("{}", task_id);
     }
+
+    // Drain pending IRQs and wake any tasks waiting on them
+    // This must happen before schedule() so newly-woken tasks can be picked up
+    irq::drain_pending_irqs(&mut scheduler);
 
     // Try to schedule next task
     if let Some((old_ctx, new_ctx, new_kernel_stack)) = scheduler.schedule() {

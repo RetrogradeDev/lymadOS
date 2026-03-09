@@ -11,6 +11,7 @@ pub mod framebuffer;
 pub mod gdt;
 pub mod graphics;
 pub mod interrupts;
+pub mod irq;
 pub mod mm;
 pub mod syscall;
 pub mod tasks;

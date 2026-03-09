@@ -5,7 +5,7 @@
 // - Task: Individual task/process representation
 // - Scheduler: Round-robin task scheduling
 
-use spin::Mutex;
+use spin::{Lazy, Mutex};
 
 use crate::tasks::scheduler::Scheduler;
 
@@ -19,7 +19,7 @@ pub mod task;
 const KERNEL_STACK_SIZE: usize = 4096;
 
 /// Global scheduler instance
-pub static SCHEDULER: Mutex<Scheduler> = Mutex::new(Scheduler::new());
+pub static SCHEDULER: Lazy<Mutex<Scheduler>> = Lazy::new(|| Mutex::new(Scheduler::new()));
 
 pub fn init() {
     syscall::init_syscalls();
