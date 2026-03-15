@@ -1,6 +1,5 @@
 use x86_64::structures::idt::{InterruptDescriptorTable, InterruptStackFrame, PageFaultErrorCode};
 
-use crate::drivers;
 use crate::tasks::switch::timer_interrupt_entry;
 use crate::{
     drivers::exit::{QemuExitCode, exit_qemu},
@@ -43,9 +42,17 @@ pub static IDT: Lazy<InterruptDescriptorTable> = Lazy::new(|| {
         idt[InterruptIndex::Timer as u8].set_handler_fn(handler);
     }
 
-    idt[InterruptIndex::Keyboard as u8]
-        .set_handler_fn(drivers::keyboard::keyboard_interrupt_handler);
-    idt[InterruptIndex::Mouse as u8].set_handler_fn(drivers::mouse::mouse_interrupt_handler);
+    // keyboard_irq_entry and mouse_irq_entry are naked functions, so we use
+    // the same transmute trick as the timer handler.
+    unsafe {
+        let handler: extern "x86-interrupt" fn(InterruptStackFrame) =
+            core::mem::transmute(crate::tasks::switch::keyboard_irq_entry as *const ());
+        idt[InterruptIndex::Keyboard as u8].set_handler_fn(handler);
+
+        let handler: extern "x86-interrupt" fn(InterruptStackFrame) =
+            core::mem::transmute(crate::tasks::switch::mouse_irq_entry as *const ());
+        idt[InterruptIndex::Mouse as u8].set_handler_fn(handler);
+    }
 
     idt
 });

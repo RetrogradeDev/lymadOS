@@ -184,3 +184,118 @@ pub unsafe fn switch_to_first_task() -> ! {
         );
     }
 }
+
+// ─── Generic IRQ entry ────────────────────────────────────────────────────────
+//
+// Each device gets a 2-instruction stub that stores its IRQ number and jumps
+// to generic_irq_entry. The generic entry:
+//   1. Saves the full TaskContext on the kernel stack (same layout as timer)
+//   2. Calls irq_handler_c(context_ptr, irq_num)
+//   3. Restores context (possibly a different task) and iretq
+//
+// This lets the kernel switch directly to a waiting driver task on the very
+// same interrupt return path — no waiting for the next timer tick.
+
+/// IRQ number being handled. Written by the per-device stub before the jump.
+/// Safe because the CPU clears IF on interrupt delivery, so no other IRQ
+/// can fire between the stub's write and generic_irq_entry reading it.
+static mut CURRENT_IRQ_NUM: u8 = 0;
+
+/// Shared IRQ entry — all driver interrupt stubs jump here.
+#[unsafe(naked)]
+pub extern "C" fn generic_irq_entry() {
+    core::arch::naked_asm!(
+        // Save all GP registers — same order as TaskContext (r15 at lowest addr)
+        "push rax",
+        "push rbx",
+        "push rcx",
+        "push rdx",
+        "push rsi",
+        "push rdi",
+        "push rbp",
+        "push r8",
+        "push r9",
+        "push r10",
+        "push r11",
+        "push r12",
+        "push r13",
+        "push r14",
+        "push r15",
+        // rdi = *mut TaskContext (RSP points at saved r15)
+        "mov rdi, rsp",
+        // rsi = irq_num (zero-extended from the byte written by the stub)
+        "movzx rsi, byte ptr [rip + {irq_num}]",
+        "call {handler}",
+        // Restore — context may now point to a different task
+        "pop r15",
+        "pop r14",
+        "pop r13",
+        "pop r12",
+        "pop r11",
+        "pop r10",
+        "pop r9",
+        "pop r8",
+        "pop rbp",
+        "pop rdi",
+        "pop rsi",
+        "pop rdx",
+        "pop rcx",
+        "pop rbx",
+        "pop rax",
+        "iretq",
+        irq_num = sym CURRENT_IRQ_NUM,
+        handler = sym irq_handler_c,
+    );
+}
+
+/// IRQ 1 (PS/2 Keyboard) — 2-instruction stub
+#[unsafe(naked)]
+pub extern "C" fn keyboard_irq_entry() {
+    core::arch::naked_asm!(
+        "mov byte ptr [rip + {irq_num}], 1",
+        "jmp {generic}",
+        irq_num = sym CURRENT_IRQ_NUM,
+        generic = sym generic_irq_entry,
+    );
+}
+
+/// IRQ 12 (PS/2 Mouse) — 2-instruction stub
+#[unsafe(naked)]
+pub extern "C" fn mouse_irq_entry() {
+    core::arch::naked_asm!(
+        "mov byte ptr [rip + {irq_num}], 12",
+        "jmp {generic}",
+        irq_num = sym CURRENT_IRQ_NUM,
+        generic = sym generic_irq_entry,
+    );
+}
+
+/// Called from generic_irq_entry with interrupts still off.
+///
+/// Wakes tasks sleeping on this IRQ and switches directly to the driver task
+/// on the interrupt return path. The driver reads hardware data itself via
+/// sys_port_in — the byte is still in the hardware register because nothing
+/// has consumed it yet.
+#[unsafe(no_mangle)]
+pub extern "C" fn irq_handler_c(context_ptr: *mut TaskContext, irq_num: u64) {
+    let context = unsafe { &mut *context_ptr };
+
+    let mut scheduler = SCHEDULER.lock();
+
+    // Wake tasks sleeping via sys_wait_irq(irq_num)
+    scheduler.wake_tasks_irq(irq_num as u8);
+
+    // If a now-ready driver task is selected, switch to it immediately.
+    if let Some((old_ctx, new_ctx, new_kernel_stack)) = scheduler.schedule() {
+        unsafe {
+            *old_ctx = *context;
+            *context = *new_ctx;
+            if !TSS_RSP0_PTR.is_null() {
+                *TSS_RSP0_PTR = new_kernel_stack;
+            }
+        }
+    }
+
+    drop(scheduler);
+    end_interrupt();
+}
