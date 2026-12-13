@@ -10,6 +10,7 @@
 // the driver task runs on the interrupt return path before anything else can
 // consume it.
 
+use crate::serial_println;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::tasks::scheduler::Scheduler;
@@ -23,6 +24,8 @@ static PENDING_IRQS: AtomicU64 = AtomicU64::new(0);
 pub fn notify_irq(irq: u8) {
     debug_assert!(irq < 64, "IRQ number must be < 64");
     PENDING_IRQS.fetch_or(1 << irq, Ordering::Release);
+
+    serial_println!("IRQ {} notified", irq);
 }
 
 /// Drain all pending IRQs and wake waiting tasks.
@@ -38,6 +41,8 @@ pub fn drain_pending_irqs(scheduler: &mut Scheduler) {
     let mut bits = pending;
     while bits != 0 {
         if bits & 1 != 0 {
+            serial_println!("Draining IRQ {}", irq);
+
             scheduler.wake_tasks_irq(irq);
         }
         bits >>= 1;

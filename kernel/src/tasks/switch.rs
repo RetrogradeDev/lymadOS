@@ -14,6 +14,10 @@ use crate::tasks::{SCHEDULER, task::TaskContext};
 /// This is set by the GDT module to point to the TSS's RSP0 field
 pub static mut TSS_RSP0_PTR: *mut u64 = core::ptr::null_mut();
 
+/// Pure variable tracking the current task's kernel stack root for SYSCALL
+#[unsafe(no_mangle)]
+pub static mut CURRENT_KERNEL_STACK: u64 = 0;
+
 /// Timer interrupt entry point - this is called from assembly
 /// Saves current task state, potentially switches tasks, restores state
 #[unsafe(no_mangle)]
@@ -61,6 +65,7 @@ pub extern "C" fn timer_tick(context_ptr: *mut TaskContext) {
             *context = *new_ctx;
 
             // Update TSS RSP0 to point to the new task's kernel stack
+            CURRENT_KERNEL_STACK = new_kernel_stack;
             if !TSS_RSP0_PTR.is_null() {
                 *TSS_RSP0_PTR = new_kernel_stack;
             }
@@ -138,6 +143,7 @@ pub unsafe fn switch_to_first_task() -> ! {
 
     // Update TSS RSP0
     unsafe {
+        CURRENT_KERNEL_STACK = kernel_stack;
         if !TSS_RSP0_PTR.is_null() {
             *TSS_RSP0_PTR = kernel_stack;
         }
@@ -290,6 +296,7 @@ pub extern "C" fn irq_handler_c(context_ptr: *mut TaskContext, irq_num: u64) {
         unsafe {
             *old_ctx = *context;
             *context = *new_ctx;
+            CURRENT_KERNEL_STACK = new_kernel_stack;
             if !TSS_RSP0_PTR.is_null() {
                 *TSS_RSP0_PTR = new_kernel_stack;
             }

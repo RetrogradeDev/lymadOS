@@ -14,7 +14,7 @@ use x86_64::{
     },
 };
 
-use crate::{gdt::GDT, serial_println, syscall};
+use crate::{gdt::GDT, serial_println, syscall, tasks::switch::CURRENT_KERNEL_STACK};
 
 const SYSCALL_STACK_SIZE: usize = 4096 * 4; // 16 KiB
 
@@ -156,8 +156,8 @@ extern "C" fn syscall_handler() {
         // Save user RSP to our temp variable (RIP-relative for PIE)
         "mov [rip + {user_rsp_temp}], rsp",
 
-        // Load kernel stack using RIP-relative addressing for PIE compatibility
-        "lea rsp, [rip + {kernel_stack} + {stack_size}]",
+        // Load current task's kernel stack via CURRENT_KERNEL_STACK
+        "mov rsp, [rip + {curr_kernel_stack}]", 
 
         // Now we're on kernel stack - save everything
         // First save RCX and R11 since we need them for sysret
@@ -235,8 +235,7 @@ extern "C" fn syscall_handler() {
         // Return to user mode
         "sysretq",
 
-        kernel_stack = sym SYSCALL_KERNEL_STACK,
-        stack_size = const SYSCALL_STACK_SIZE,
+        curr_kernel_stack = sym CURRENT_KERNEL_STACK,
         syscall_entry = sym syscall_entry,
         user_rsp_temp = sym USER_RSP_TEMP,
     );

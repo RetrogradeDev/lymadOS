@@ -2,6 +2,13 @@ use crate::tasks::task::{Task, TaskContext, TaskState};
 use alloc::vec::Vec;
 use hashbrown::HashMap;
 
+/// An infinite loop that halts the CPU until the next interrupt
+fn idle_task() -> ! {
+    loop {
+        x86_64::instructions::interrupts::enable_and_hlt();
+    }
+}
+
 /// Simple round-robin scheduler
 // TODO: More advanced scheduling algorithms, task sleeping/waking, inter-task communication, etc.
 pub struct Scheduler {
@@ -33,9 +40,20 @@ impl Scheduler {
 
     /// Mark scheduler as initialized and set first task as running
     pub fn start(&mut self) {
+        // Add idle task as the last task
+        self.add_task(Task::new_kernel(idle_task));
+
         if !self.tasks.is_empty() {
-            self.tasks[0].state = TaskState::Running;
-            self.initialized = true;
+            // Find first Ready task
+            let mut first = 0;
+            while first < self.tasks.len() && self.tasks[first].state != TaskState::Ready {
+                first += 1;
+            }
+            if first < self.tasks.len() {
+                self.current = first;
+                self.tasks[self.current].state = TaskState::Running;
+                self.initialized = true;
+            }
         }
     }
 
@@ -95,8 +113,16 @@ impl Scheduler {
 
         // Find the next ready task, or return if none are ready
         let mut next = (self.current + 1) % self.tasks.len();
-        while self.tasks[next].state != TaskState::Ready {
+        let mut checked = 0;
+        while self.tasks[next].state != TaskState::Ready && checked < self.tasks.len() {
             next = (next + 1) % self.tasks.len();
+            checked += 1;
+        }
+
+        if checked == self.tasks.len() {
+            // No other tasks are ready, and current task is not ready
+            // (Wait, idle task should always be ready...). Just return None for safety.
+            return None;
         }
 
         self.current = next;
@@ -139,7 +165,10 @@ impl Scheduler {
     pub fn sleep_task_irq(&mut self, task_id: u64, irq: u8) {
         if let Some(task) = self.get_task_by_id_mut(task_id) {
             task.state = TaskState::Sleeping;
-            self.waiting_for_irgs.entry(irq).or_default().push(task_id);
+            let list = self.waiting_for_irgs.entry(irq).or_default();
+            if !list.contains(&task_id) {
+                list.push(task_id);
+            }
         }
     }
 

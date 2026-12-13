@@ -1,14 +1,43 @@
 // Sleep the current task until an IRQ occurs
 // TODO: Check wether the process has the right permissions to sleep on this IRQ
 
+use crate::serial_println;
 use crate::tasks::SCHEDULER;
+use crate::tasks::task::TaskState;
 
 pub fn syscall_entry(irq: u8) -> u64 {
-    let mut scheduler = SCHEDULER.lock();
-    scheduler.sleep_current_task_irq(irq);
-    // The task is now marked Sleeping. When we return to userspace, the next
-    // timer interrupt will see the task is sleeping and skip it. When the IRQ
-    // fires, the handler calls irq::notify_irq(N), the timer tick drains it
-    // and wakes this task, and it gets scheduled again.
+    let task_id = {
+        let mut scheduler = SCHEDULER.lock();
+        scheduler.sleep_current_task_irq(irq);
+        scheduler.current_task_id().unwrap()
+    };
+
+    serial_println!("Task {} is sleeping on IRQ {}", task_id, irq);
+
+    // We are now marked Sleeping.
+    // We loop and halt the CPU until our state is restored to Ready
+    // by the IRQ handler in 'switch.rs'.
+    //
+    // The syscall runs on the task's dedicated kernel stack,
+    // so it is safe to context-switch away from inside this loop.
+    loop {
+        let is_ready = {
+            let scheduler = SCHEDULER.lock();
+            let task = scheduler.get_task_by_id(task_id).unwrap();
+            task.state == TaskState::Ready
+        };
+
+        if is_ready {
+            break;
+        }
+
+        // Enable interrupts and wait for the next interrupt
+        // Use an explicit `int 32` to immediately yield the CPU
+        // to the idle task or other ready tasks.
+        unsafe {
+            core::arch::asm!("sti; int 32"); // trigger immediate reschedule
+        }
+    }
+
     0
 }

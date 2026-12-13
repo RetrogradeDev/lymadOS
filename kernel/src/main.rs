@@ -117,21 +117,19 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
 
     interrupts::enable();
 
-    // Create user tasks
-    serial_println!("Creating user tasks...");
+    serial_println!("Creating keyboard driver task...");
 
-    // Embed the hello.elf binary at compile time
-    static HELLO_ELF: &[u8] = include_bytes!("resources/hello_world.elf");
-    serial_println!("Embedded hello.elf: {} bytes", HELLO_ELF.len());
+    static KEYBOARD_DRIVER_ELF: &[u8] = include_bytes!("resources/keyboard_driver.elf");
+    serial_println!(
+        "Embedded keyboard_driver.elf: {} bytes",
+        KEYBOARD_DRIVER_ELF.len()
+    );
 
-    // Use the buddy allocator for ELF loading
     let mut buddy_frame_alloc = BuddyFrameAllocator;
 
-    serial_println!("About to load ELF...");
-
-    let elf_task = match unsafe {
+    let keyboard_driver_task = match unsafe {
         Task::from_elf(
-            HELLO_ELF,
+            KEYBOARD_DRIVER_ELF,
             &mut mapper,
             &mut buddy_frame_alloc,
             phys_mem_offset,
@@ -139,35 +137,30 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
     } {
         Ok(task) => task,
         Err(e) => {
-            serial_println!("Failed to load ELF: {:?}", e);
-            panic!("ELF loading failed");
+            serial_println!("Failed to load keyboard driver ELF: {:?}", e);
+            panic!("Keyboard driver ELF loading failed");
         }
     };
 
     serial_println!(
-        "ELF Task {} created (entry=0x{:x})",
-        elf_task.id,
-        elf_task.context.rip
-    );
-
-    serial_println!("Creating kernel task...");
-
-    let kernel_task = Task::new_kernel(example_kernel_task);
-
-    serial_println!(
-        "Kernel Task {} created (entry=0x{:x})",
-        kernel_task.id,
-        kernel_task.context.rip
+        "Keyboard Driver Task {} created (entry=0x{:x})",
+        keyboard_driver_task.id,
+        keyboard_driver_task.context.rip
     );
 
     {
         let mut scheduler = SCHEDULER.lock();
 
-        scheduler.add_task(elf_task);
-        scheduler.add_task(kernel_task);
+        scheduler.add_task(keyboard_driver_task);
 
         serial_println!("Total tasks: {}", scheduler.task_count());
 
+        // We should only enable interrupts AFTER the task is created, 
+        // to avoid accidentally context-switching from the timer tick 
+        // before we initialize our switch_to_first_task stub!
+        // But since we already enabled them above, let's disable them before starting
+        x86_64::instructions::interrupts::disable();
+        
         // Start the scheduler
         scheduler.start();
     }
@@ -187,17 +180,4 @@ fn panic(info: &PanicInfo) -> ! {
     serial_println!("Error: {}\n", info);
 
     kernel::drivers::exit::exit_qemu(kernel::drivers::exit::QemuExitCode::Failed);
-}
-
-fn example_kernel_task() -> ! {
-    serial_println!("Hello from the kernel task!");
-
-    loop {
-        serial_println!("Kernel task is running...");
-
-        // Just burn some time
-        for _ in 0..100_000 {
-            core::hint::spin_loop();
-        }
-    }
 }

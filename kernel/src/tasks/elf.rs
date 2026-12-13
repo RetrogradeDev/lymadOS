@@ -112,8 +112,8 @@ pub fn load_elf(
 
             // For each page, map it and copy the relevant portion of the segment
             for page_vaddr in (start_page..end_page).step_by(4096) {
-                // Map the page and get its physical address
-                let phys_addr = map_user_page(
+                // Map the page and get its physical address, plus whether it was newly allocated
+                let (phys_addr, is_new) = map_user_page(
                     mapper,
                     frame_allocator,
                     VirtAddr::new(page_vaddr),
@@ -124,9 +124,13 @@ pub fn load_elf(
                 // Calculate kernel-accessible address for this physical frame
                 let kernel_ptr = (phys_mem_offset.as_u64() + phys_addr.as_u64()) as *mut u8;
 
-                // Zero the entire page first (for BSS and partial pages)
-                unsafe {
-                    core::ptr::write_bytes(kernel_ptr, 0, 4096);
+                // Zero the entire page first ONLY if we newly mapped it.
+                // Otherwise we might accidentally clear out data from an adjacent segment
+                // that shared the same 4K page (e.g. .text and .rodata segments right next to each other).
+                if is_new {
+                    unsafe {
+                        core::ptr::write_bytes(kernel_ptr, 0, 4096);
+                    }
                 }
 
                 // Calculate what portion of the segment falls in this page
@@ -183,7 +187,7 @@ pub fn load_elf(
 
     for page_addr in (stack_bottom..USER_STACK_TOP).step_by(4096) {
         // Map the stack page and get physical address
-        let phys_addr = map_user_page(
+        let (phys_addr, _) = map_user_page(
             mapper,
             frame_allocator,
             VirtAddr::new(page_addr),

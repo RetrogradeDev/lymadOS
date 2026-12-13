@@ -26,8 +26,14 @@ pub fn map_user_page(
     frame_allocator: &mut impl FrameAllocator<Size4KiB>,
     vaddr: VirtAddr,
     flags: PageTableFlags,
-) -> Result<PhysAddr, &'static str> {
+) -> Result<(PhysAddr, bool), &'static str> {
     let page = Page::containing_address(vaddr);
+
+    // If it's already mapped, just return the physical address
+    // (A more robust implementation would union the flags if needed)
+    if let Ok(frame) = mapper.translate_page(page) {
+        return Ok((frame.start_address(), false));
+    }
 
     // 1. Allocate physical frame
     let frame = frame_allocator
@@ -44,5 +50,5 @@ pub fn map_user_page(
             .flush();
     }
 
-    Ok(phys_addr)
+    Ok((phys_addr, true))
 }
