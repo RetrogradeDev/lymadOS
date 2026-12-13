@@ -111,7 +111,7 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
             *boot_info.rsdp_addr.as_ref().unwrap() as usize,
             phys_mem_offset,
             &mut mapper,
-            &mut frame_allocator,
+            &mut BuddyFrameAllocator,
         );
     };
 
