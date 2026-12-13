@@ -1,6 +1,10 @@
-use crate::tasks::task::{Task, TaskContext, TaskState};
+use crate::tasks::{
+    SCHEDULER,
+    task::{Task, TaskContext, TaskState},
+};
 use alloc::vec::Vec;
 use hashbrown::HashMap;
+use x86_64::instructions::interrupts;
 
 /// An infinite loop that halts the CPU until the next interrupt
 fn idle_task() -> ! {
@@ -194,4 +198,8 @@ impl Scheduler {
             }
         }
     }
+}
+
+pub fn with_scheduler<R>(f: impl FnOnce(&mut Scheduler) -> R) -> R {
+    interrupts::without_interrupts(|| f(&mut SCHEDULER.lock()))
 }

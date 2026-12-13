@@ -84,7 +84,7 @@ pub fn init_syscalls() {
             *efer |= EferFlags::SYSTEM_CALL_EXTENSIONS; // enable syscall/sysret instructions
         });
 
-        LStar::write(VirtAddr::new(syscall_handler as u64)); // set syscall entry point
+        LStar::write(VirtAddr::new(syscall_handler as *const () as u64)); // set syscall entry point
 
         SFMask::write(RFlags::INTERRUPT_FLAG); // mask interrupts on syscall entry (clear IF)
 
@@ -125,7 +125,7 @@ pub fn init_syscalls() {
 
         serial_println!(
             "Syscall initialized, handler at {:#x}",
-            syscall_handler as u64
+            syscall_handler as *const () as u64
         );
     }
 }
@@ -138,7 +138,7 @@ pub fn init_syscalls() {
 ///   RCX = return RIP (user's next instruction)
 ///   R11 = saved RFLAGS
 ///   RSP = user stack (NOT changed by syscall!)
-///   
+///
 /// We must:
 ///   1. Save user RSP to a temp location
 ///   2. Switch to kernel stack
@@ -157,7 +157,7 @@ extern "C" fn syscall_handler() {
         "mov [rip + {user_rsp_temp}], rsp",
 
         // Load current task's kernel stack via CURRENT_KERNEL_STACK
-        "mov rsp, [rip + {curr_kernel_stack}]", 
+        "mov rsp, [rip + {curr_kernel_stack}]",
 
         // Now we're on kernel stack - save everything
         // First save RCX and R11 since we need them for sysret
