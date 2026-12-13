@@ -129,6 +129,7 @@ pub struct Task {
     pub state: TaskState,
     pub context: TaskContext,
     pub task_type: TaskType,
+    pub waiting_irq: Option<u8>,
 
     /// Kernel-mode stack for this task (used when handling interrupts from this task)
     pub kernel_stack: Box<[u8; KERNEL_STACK_SIZE]>,
@@ -165,6 +166,7 @@ impl Task {
             state: TaskState::Ready,
             context,
             task_type: TaskType::User,
+            waiting_irq: None,
             kernel_stack,
         })
     }
@@ -188,6 +190,7 @@ impl Task {
             state: TaskState::Ready,
             context,
             task_type: TaskType::Kernel,
+            waiting_irq: None,
             kernel_stack,
         }
     }

@@ -3,7 +3,6 @@ use crate::tasks::{
     task::{Task, TaskContext, TaskState},
 };
 use alloc::vec::Vec;
-use hashbrown::HashMap;
 use x86_64::instructions::interrupts;
 
 /// An infinite loop that halts the CPU until the next interrupt
@@ -17,7 +16,6 @@ fn idle_task() -> ! {
 // TODO: More advanced scheduling algorithms, task sleeping/waking, inter-task communication, etc.
 pub struct Scheduler {
     tasks: Vec<Task>,
-    waiting_for_irgs: HashMap<u8, Vec<u64>>, // Map each IRQ number to a list of task IDs waiting for it
     current: usize,
     initialized: bool,
 }
@@ -26,7 +24,6 @@ impl Scheduler {
     pub fn new() -> Self {
         Self {
             tasks: Vec::new(),
-            waiting_for_irgs: HashMap::new(),
             current: 0,
             initialized: false,
         }
@@ -169,10 +166,7 @@ impl Scheduler {
     pub fn sleep_task_irq(&mut self, task_id: u64, irq: u8) {
         if let Some(task) = self.get_task_by_id_mut(task_id) {
             task.state = TaskState::Sleeping;
-            let list = self.waiting_for_irgs.entry(irq).or_default();
-            if !list.contains(&task_id) {
-                list.push(task_id);
-            }
+            task.waiting_irq = Some(irq);
         }
     }
 
@@ -192,9 +186,15 @@ impl Scheduler {
 
     // Wake all tasks sleeping on a specific IRQ
     pub fn wake_tasks_irq(&mut self, irq: u8) {
-        if let Some(task_ids) = self.waiting_for_irgs.remove(&irq) {
-            for task_id in task_ids {
-                self.wake_task(task_id);
+        // Little trick to make borrow checker, could probably be optimized
+        for i in 0..self.tasks.len() {
+            let task_id = {
+                let task = &self.tasks[i];
+                (task.waiting_irq == Some(irq)).then_some(task.id)
+            };
+
+            if let Some(id) = task_id {
+                self.wake_task(id);
             }
         }
     }

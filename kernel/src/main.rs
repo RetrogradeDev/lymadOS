@@ -157,7 +157,7 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
         // to avoid accidentally context-switching from the timer tick
         // before we initialize our switch_to_first_task stub!
         // But since we already enabled them above, let's disable them before starting
-        x86_64::instructions::interrupts::disable();
+        // x86_64::instructions::interrupts::disable();
 
         // Start the scheduler
         scheduler.start();
