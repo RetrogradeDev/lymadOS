@@ -2,15 +2,14 @@
 // TODO: Check wether the process has the right permissions to sleep on this IRQ
 
 use crate::serial_println;
-use crate::tasks::SCHEDULER;
+use crate::tasks::scheduler::with_scheduler;
 use crate::tasks::task::TaskState;
 
 pub fn syscall_entry(irq: u8) -> u64 {
-    let task_id = {
-        let mut scheduler = SCHEDULER.lock();
+    let task_id = with_scheduler(|scheduler| {
         scheduler.sleep_current_task_irq(irq);
         scheduler.current_task_id().unwrap()
-    };
+    });
 
     serial_println!("Task {} is sleeping on IRQ {}", task_id, irq);
 
@@ -21,11 +20,10 @@ pub fn syscall_entry(irq: u8) -> u64 {
     // The syscall runs on the task's dedicated kernel stack,
     // so it is safe to context-switch away from inside this loop.
     loop {
-        let is_ready = {
-            let scheduler = SCHEDULER.lock();
+        let is_ready = with_scheduler(|scheduler| {
             let task = scheduler.get_task_by_id(task_id).unwrap();
             task.state == TaskState::Ready
-        };
+        });
 
         if is_ready {
             break;

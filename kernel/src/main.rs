@@ -15,7 +15,7 @@ use kernel::{
     graphics::test_framebuffer,
     mm::{allocator, memory::BootInfoFrameAllocator, user::BuddyFrameAllocator},
     serial_println,
-    tasks::{SCHEDULER, switch::switch_to_first_task, task::Task},
+    tasks::{SCHEDULER, scheduler::with_scheduler, switch::switch_to_first_task, task::Task},
 };
 use x86_64::VirtAddr;
 use x86_64::instructions::interrupts;
@@ -148,22 +148,20 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
         keyboard_driver_task.context.rip
     );
 
-    {
-        let mut scheduler = SCHEDULER.lock();
-
+    with_scheduler(|scheduler| {
         scheduler.add_task(keyboard_driver_task);
 
         serial_println!("Total tasks: {}", scheduler.task_count());
 
-        // We should only enable interrupts AFTER the task is created, 
-        // to avoid accidentally context-switching from the timer tick 
+        // We should only enable interrupts AFTER the task is created,
+        // to avoid accidentally context-switching from the timer tick
         // before we initialize our switch_to_first_task stub!
         // But since we already enabled them above, let's disable them before starting
         x86_64::instructions::interrupts::disable();
-        
+
         // Start the scheduler
         scheduler.start();
-    }
+    });
 
     serial_println!("Switching to first task...");
 
