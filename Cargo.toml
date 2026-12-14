@@ -18,7 +18,8 @@ members = [ "kernel" ]
 
 [profile.dev]
 panic = "abort"
-strip = "debuginfo"
+debug = 2
+strip = "none"
 
 [profile.release]
 panic = "abort"

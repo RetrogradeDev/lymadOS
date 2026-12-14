@@ -55,6 +55,16 @@ struct InitialUserContext {
 
 const _: () = assert!(core::mem::size_of::<InitialUserContext>() == 20 * 8);
 
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+struct InitialKernelContext {
+    common: SavedContext,
+    kernel_rsp: u64,
+    kernel_ss: u64,
+}
+
+const _: () = assert!(core::mem::size_of::<InitialKernelContext>() == 20 * 8);
+
 /// Every task owns an aligned kernel stack. It contains the saved interrupt
 /// frame while the task is not running.
 #[repr(C, align(16))]
@@ -169,24 +179,32 @@ impl Task {
         let kernel_stack_top = kernel_stack.top();
         let entry_point = function as *const () as u64;
 
-        // For a same-CPL iretq, the CPU consumes only RIP, CS and RFLAGS.
-        // It leaves RSP pointing at this return-address slot. SysV x86-64
-        // requires RSP % 16 == 8 at function entry, so place the slot at top-8.
-        let fake_return_slot = kernel_stack_top - 8;
+        let stack_top = kernel_stack_top;
+
+        // Reserve a return address for the kernel task.
+        let initial_rsp = stack_top - 8;
+
         unsafe {
-            (fake_return_slot as *mut u64).write(kernel_task_returned as *const () as u64);
+            (initial_rsp as *mut u64).write(kernel_task_returned as *const () as u64);
         }
 
-        let initial_context = SavedContext {
-            rip: entry_point,
-            cs: GDT.1.code.0 as u64,
-            rflags: 0x202,
-            ..SavedContext::default()
+        // The full iretq frame is 20 words:
+        // 15 registers + RIP + CS + RFLAGS + RSP + SS.
+        let saved_rsp = initial_rsp - core::mem::size_of::<InitialKernelContext>() as u64;
+
+        let initial_context = InitialKernelContext {
+            common: SavedContext {
+                rip: entry_point,
+                cs: GDT.1.code.0 as u64,
+                rflags: 0x2,
+                ..SavedContext::default()
+            },
+            kernel_rsp: initial_rsp,
+            kernel_ss: GDT.1.data.0 as u64,
         };
 
-        let saved_rsp = fake_return_slot - core::mem::size_of::<SavedContext>() as u64;
         unsafe {
-            (saved_rsp as *mut SavedContext).write(initial_context);
+            (saved_rsp as *mut InitialKernelContext).write(initial_context);
         }
 
         Self {

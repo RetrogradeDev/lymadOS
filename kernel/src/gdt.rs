@@ -130,3 +130,14 @@ pub fn init() {
         load_tss(GDT.1.tss);
     }
 }
+
+/// Returns the virtual address of TSS.RSP0 for debugging.
+pub fn rsp0_field_address() -> u64 {
+    let tss_cell = &*TSS;
+
+    unsafe {
+        let tss_ptr = tss_cell.0.get();
+
+        core::ptr::addr_of!((*tss_ptr).privilege_stack_table[0]) as u64
+    }
+}

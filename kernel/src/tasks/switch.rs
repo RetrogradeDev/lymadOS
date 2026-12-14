@@ -5,16 +5,37 @@ use crate::irq::PENDING_IRQS;
 use crate::tasks::SCHEDULER;
 use core::sync::atomic::Ordering;
 
+#[unsafe(no_mangle)]
+pub static mut DEBUG_RESTORED_RSP: u64 = 0;
+
+#[unsafe(no_mangle)]
+pub static mut DEBUG_IDLE_ENTRY_RSP: u64 = 0;
+
 /// Kernel stack top used by the SYSCALL entry stub. Updated whenever the
 /// scheduler changes the current task.
 #[unsafe(no_mangle)]
 pub static mut CURRENT_KERNEL_STACK: u64 = 0;
 
 fn install_current_kernel_stack(stack_top: u64) {
+    let current_stack_addr = core::ptr::addr_of!(CURRENT_KERNEL_STACK) as u64;
+
+    let tss_rsp0_addr = crate::gdt::rsp0_field_address();
+
+    crate::serial_println!("Installing kernel stack: {:#x}", stack_top);
+
+    crate::serial_println!("CURRENT_KERNEL_STACK address: {:#x}", current_stack_addr);
+
+    crate::serial_println!("TSS.RSP0 address: {:#x}", tss_rsp0_addr);
+
     unsafe {
         CURRENT_KERNEL_STACK = stack_top;
     }
+
+    crate::serial_println!("CURRENT_KERNEL_STACK write OK");
+
     crate::gdt::set_rsp0(stack_top);
+
+    crate::serial_println!("TSS.RSP0 write OK");
 }
 
 fn schedule_from_interrupt(interrupted_rsp: u64) -> (u64, Option<u64>) {
@@ -88,6 +109,9 @@ pub extern "C" fn timer_interrupt_entry() {
         "call {handler}",
         // RAX contains the next task's saved RSP.
         "mov rsp, rax",
+
+        "mov qword ptr [rip + {restored_rsp}], rsp",
+
         "pop r15",
         "pop r14",
         "pop r13",
@@ -105,6 +129,7 @@ pub extern "C" fn timer_interrupt_entry() {
         "pop rax",
         "iretq",
         handler = sym timer_tick,
+        restored_rsp = sym DEBUG_RESTORED_RSP,
     );
 }
 
