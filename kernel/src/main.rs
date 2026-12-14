@@ -15,7 +15,7 @@ use kernel::{
     graphics::test_framebuffer,
     mm::{allocator, memory::BootInfoFrameAllocator, user::BuddyFrameAllocator},
     serial_println,
-    tasks::{SCHEDULER, scheduler::with_scheduler, switch::switch_to_first_task, task::Task},
+    tasks::{scheduler::with_scheduler, switch::switch_to_first_task, task::Task},
 };
 use x86_64::VirtAddr;
 use x86_64::instructions::interrupts;
@@ -145,21 +145,20 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
     serial_println!(
         "Keyboard Driver Task {} created (entry=0x{:x})",
         keyboard_driver_task.id,
-        keyboard_driver_task.context.rip
+        keyboard_driver_task.entry_point
     );
+
+    // Do not allow the timer to preempt the boot thread after the scheduler
+    // marks the first task Running but before switch_to_first_task installs
+    // that task's initial saved_rsp. The first task enters with IF=1 in its
+    // initial RFLAGS value.
+    interrupts::disable();
 
     with_scheduler(|scheduler| {
         scheduler.add_task(keyboard_driver_task);
 
         serial_println!("Total tasks: {}", scheduler.task_count());
 
-        // We should only enable interrupts AFTER the task is created,
-        // to avoid accidentally context-switching from the timer tick
-        // before we initialize our switch_to_first_task stub!
-        // But since we already enabled them above, let's disable them before starting
-        // x86_64::instructions::interrupts::disable();
-
-        // Start the scheduler
         scheduler.start();
     });
 

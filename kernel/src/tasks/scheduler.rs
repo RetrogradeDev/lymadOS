@@ -1,6 +1,6 @@
 use crate::tasks::{
     SCHEDULER,
-    task::{Task, TaskContext, TaskState},
+    task::{Task, TaskState, TaskType},
 };
 use alloc::vec::Vec;
 use x86_64::instructions::interrupts;
@@ -8,7 +8,7 @@ use x86_64::instructions::interrupts;
 /// An infinite loop that halts the CPU until the next interrupt
 fn idle_task() -> ! {
     loop {
-        x86_64::instructions::interrupts::enable_and_hlt();
+        interrupts::enable_and_hlt();
     }
 }
 
@@ -41,20 +41,22 @@ impl Scheduler {
 
     /// Mark scheduler as initialized and set first task as running
     pub fn start(&mut self) {
-        // Add idle task as the last task
+        if self.initialized {
+            return;
+        }
+
+        // The idle task guarantees that there is always something runnable
+        // when all ordinary tasks are sleeping or blocked.
         self.add_task(Task::new_kernel(idle_task));
 
-        if !self.tasks.is_empty() {
-            // Find first Ready task
-            let mut first = 0;
-            while first < self.tasks.len() && self.tasks[first].state != TaskState::Ready {
-                first += 1;
-            }
-            if first < self.tasks.len() {
-                self.current = first;
-                self.tasks[self.current].state = TaskState::Running;
-                self.initialized = true;
-            }
+        if let Some(first) = self
+            .tasks
+            .iter()
+            .position(|task| task.state == TaskState::Ready)
+        {
+            self.current = first;
+            self.tasks[first].state = TaskState::Running;
+            self.initialized = true;
         }
     }
 
@@ -63,95 +65,76 @@ impl Scheduler {
         self.initialized
     }
 
-    /// Get the current task's context (for initial switch)
-    pub fn current_context(&self) -> Option<&TaskContext> {
-        if self.tasks.is_empty() {
-            None
-        } else {
-            Some(&self.tasks[self.current].context)
-        }
+    pub fn current_saved_rsp(&self) -> Option<u64> {
+        self.tasks.get(self.current).map(|task| task.saved_rsp)
     }
 
-    /// Get mutable reference to current task's context
-    pub fn current_context_mut(&mut self) -> Option<&mut TaskContext> {
-        if self.tasks.is_empty() {
-            None
-        } else {
-            Some(&mut self.tasks[self.current].context)
-        }
-    }
-
-    /// Get current task's kernel stack top (for TSS RSP0)
     pub fn current_kernel_stack_top(&self) -> Option<u64> {
-        if self.tasks.is_empty() {
-            None
-        } else {
-            Some(self.tasks[self.current].kernel_stack_top())
-        }
+        self.tasks
+            .get(self.current)
+            .map(|task| task.kernel_stack_top())
     }
 
     /// Get current task ID
     pub fn current_task_id(&self) -> Option<u64> {
-        if self.tasks.is_empty() {
-            None
-        } else {
-            Some(self.tasks[self.current].id)
-        }
+        self.tasks.get(self.current).map(|task| task.id)
     }
 
-    /// Schedule the next task (round-robin)
-    /// Returns (old_context_ptr, new_context_ptr, new_kernel_stack_top)
-    pub fn schedule(&mut self) -> Option<(*mut TaskContext, *const TaskContext, u64)> {
-        if self.tasks.len() < 2 {
-            return None; // Nothing to switch to
+    pub fn current_task_type(&self) -> Option<TaskType> {
+        self.tasks.get(self.current).map(|task| task.task_type)
+    }
+
+    pub fn current_entry_point(&self) -> Option<u64> {
+        self.tasks.get(self.current).map(|task| task.entry_point)
+    }
+
+    /// Save the current interrupt-frame RSP and choose the next ready task.
+    ///
+    /// `interrupted_rsp` points at the saved GPRs on the current task's own
+    /// kernel stack. Returning another task's saved_rsp makes the assembly
+    /// switch stacks before restoring registers and executing iretq.
+    pub fn schedule(&mut self, interrupted_rsp: u64) -> u64 {
+        if !self.initialized || self.tasks.is_empty() {
+            return interrupted_rsp;
         }
 
-        // Save current task as Ready if it was Running
-        if self.tasks[self.current].state == TaskState::Running {
-            self.tasks[self.current].state = TaskState::Ready;
-        }
-        let old_context = &mut self.tasks[self.current].context as *mut TaskContext;
+        let old = self.current;
+        self.tasks[old].saved_rsp = interrupted_rsp;
 
-        // Find the next ready task, or return if none are ready
-        let mut next = (self.current + 1) % self.tasks.len();
-        let mut checked = 0;
-        while self.tasks[next].state != TaskState::Ready && checked < self.tasks.len() {
-            next = (next + 1) % self.tasks.len();
-            checked += 1;
+        if self.tasks[old].state == TaskState::Running {
+            self.tasks[old].state = TaskState::Ready;
         }
 
-        if checked == self.tasks.len() {
-            // No other tasks are ready, and current task is not ready
-            // (Wait, idle task should always be ready...). Just return None for safety.
-            return None;
+        let len = self.tasks.len();
+
+        for offset in 1..=len {
+            let candidate = (old + offset) % len;
+            if self.tasks[candidate].state == TaskState::Ready {
+                self.current = candidate;
+                self.tasks[candidate].state = TaskState::Running;
+                return self.tasks[candidate].saved_rsp;
+            }
         }
 
-        self.current = next;
-
-        // Mark new task as Running
-        self.tasks[self.current].state = TaskState::Running;
-        let new_context = &self.tasks[self.current].context as *const TaskContext;
-        let new_kernel_stack = self.tasks[self.current].kernel_stack_top();
-
-        Some((old_context, new_context, new_kernel_stack))
+        // shouldn't happen
+        panic!("scheduler has no Ready task: idle-task invariant was violated");
     }
 
     /// Get a reference to a task by its ID
     pub fn get_task_by_id(&self, task_id: u64) -> Option<&Task> {
-        // TODO: use a hashmap
-        self.tasks.iter().find(|t| t.id == task_id)
+        self.tasks.iter().find(|task| task.id == task_id)
     }
 
     /// Get a mutable reference to a task by its ID
     pub fn get_task_by_id_mut(&mut self, task_id: u64) -> Option<&mut Task> {
-        // TODO: use a hashmap
-        self.tasks.iter_mut().find(|t| t.id == task_id)
+        self.tasks.iter_mut().find(|task| task.id == task_id)
     }
 
     /// Put a task to sleep
     pub fn sleep_task(&mut self, task_id: u64) {
         if let Some(task) = self.get_task_by_id_mut(task_id) {
             task.state = TaskState::Sleeping;
+            task.waiting_irq = None;
         }
     }
 
@@ -180,15 +163,20 @@ impl Scheduler {
     /// Wake a sleeping task
     pub fn wake_task(&mut self, task_id: u64) {
         if let Some(task) = self.get_task_by_id_mut(task_id) {
-            task.state = TaskState::Ready;
+            if task.state == TaskState::Sleeping || task.state == TaskState::Blocked {
+                task.state = TaskState::Ready;
+            }
+            task.waiting_irq = None;
         }
     }
 
     // Wake all tasks sleeping on a specific IRQ
     pub fn wake_irq(&mut self, irq: u8) -> bool {
         let mut did_wake = false;
+
         for task in &mut self.tasks {
-            if task.waiting_irq == Some(irq) {
+            if task.state == TaskState::Sleeping && task.waiting_irq == Some(irq) {
+                task.waiting_irq = None;
                 task.state = TaskState::Ready;
                 did_wake = true;
             }

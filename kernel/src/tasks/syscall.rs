@@ -16,16 +16,6 @@ use x86_64::{
 
 use crate::{gdt::GDT, serial_println, syscall, tasks::switch::CURRENT_KERNEL_STACK};
 
-const SYSCALL_STACK_SIZE: usize = 4096 * 4; // 16 KiB
-
-/// Kernel stack for syscall handler
-/// We need a dedicated stack because syscall does NOT switch RSP automatically
-#[repr(C, align(16))]
-struct SyscallStack([u8; SYSCALL_STACK_SIZE]);
-
-#[unsafe(no_mangle)]
-static mut SYSCALL_KERNEL_STACK: SyscallStack = SyscallStack([0; SYSCALL_STACK_SIZE]);
-
 /// Temporary storage for user RSP during syscall entry
 /// Needed because we can't use any registers as scratch without clobbering syscall args
 #[unsafe(no_mangle)]
@@ -177,6 +167,10 @@ extern "C" fn syscall_handler() {
         "push r10",         // arg4
         "push r8",          // arg5
         "push r9",          // arg6
+
+        // The user may have entered with DF set. Rust's x86-64 ABI expects DF=0.
+        // R11 (the original user RFLAGS) was saved above and is restored below.
+        "cld",
 
         // Enable interrupts now that we're on a safe stack
         "sti",

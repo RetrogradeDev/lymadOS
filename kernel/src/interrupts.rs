@@ -1,6 +1,6 @@
 use x86_64::structures::idt::{InterruptDescriptorTable, InterruptStackFrame, PageFaultErrorCode};
 
-use crate::tasks::switch::timer_interrupt_entry;
+use crate::tasks::switch::{timer_interrupt_entry, yield_interrupt_entry};
 use crate::{
     drivers::exit::{QemuExitCode, exit_qemu},
     gdt, serial_println,
@@ -15,6 +15,9 @@ pub enum InterruptIndex {
     Timer = 32,
     Mouse = 44,
 }
+
+/// Dedicated Ring-0 software interrupt used to yield the current task.
+pub const RESCHEDULE_VECTOR: u8 = 0x81;
 
 pub static IDT: Lazy<InterruptDescriptorTable> = Lazy::new(|| {
     let mut idt = InterruptDescriptorTable::new();
@@ -40,6 +43,14 @@ pub static IDT: Lazy<InterruptDescriptorTable> = Lazy::new(|| {
         let handler: extern "x86-interrupt" fn(InterruptStackFrame) =
             core::mem::transmute(timer_interrupt_entry as *const ());
         idt[InterruptIndex::Timer as u8].set_handler_fn(handler);
+    }
+
+    // Software reschedule interrupt. It is intentionally separate from the
+    // LAPIC timer vector so it does not send an APIC EOI.
+    unsafe {
+        let handler: extern "x86-interrupt" fn(InterruptStackFrame) =
+            core::mem::transmute(yield_interrupt_entry as *const ());
+        idt[RESCHEDULE_VECTOR].set_handler_fn(handler);
     }
 
     // keyboard_irq_entry and mouse_irq_entry are naked functions, so we use

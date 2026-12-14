@@ -1,9 +1,4 @@
-// Task management and scheduling
-//
-// This module provides basic preemptive multitasking support with:
-// - TaskContext: CPU register state for context switching
-// - Task: Individual task/process representation
-// - Scheduler: Round-robin task scheduling
+// Task management and scheduling.
 
 use spin::{Lazy, Mutex};
 
@@ -15,10 +10,10 @@ pub mod switch;
 pub mod syscall;
 pub mod task;
 
-/// Size of each task's kernel stack (1 page = 4KiB)  
-const KERNEL_STACK_SIZE: usize = 4096;
+/// Kernel stack size for each task, keep this a multiple of 16
+pub const KERNEL_STACK_SIZE: usize = 16 * 1024;
 
-/// Global scheduler instance
+/// Global scheduler instance.
 pub static SCHEDULER: Lazy<Mutex<Scheduler>> = Lazy::new(|| Mutex::new(Scheduler::new()));
 
 pub fn init() {

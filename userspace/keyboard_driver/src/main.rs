@@ -17,14 +17,12 @@ fn main() -> ! {
             if st & 0x01 == 0 {
                 break;
             } // output buffer empty
-            let sc = port_in(0x60);
+            let scancode = port_in(0x60);
             if st & 0x20 != 0 {
                 continue;
             } // mouse byte, not ours
 
             write_str("IRQ 1 received\n");
-
-            let scancode = port_in(0x60);
 
             if scancode == 0xE0 {
                 extended = true;

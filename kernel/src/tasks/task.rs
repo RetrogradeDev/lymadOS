@@ -8,16 +8,20 @@ use x86_64::{
 
 use crate::gdt::GDT;
 
-/// Counter for generating unique task IDs
+/// Counter for generating unique task IDs.
 static NEXT_TASK_ID: AtomicU64 = AtomicU64::new(1);
 
-/// CPU register state saved during context switch
-/// This struct is used by the assembly context switch code
-/// Layout must match the push/pop order in switch.rs
+/// Register state followed by the three-word, same-privilege-level `iretq`
+/// frame. The field order must match the push order in `switch.rs`.
+///
+/// This is the common prefix of both kernel and user interrupt frames:
+///
+///   r15..rax, RIP, CS, RFLAGS
+///
+/// A privilege transition from Ring 3 also has user RSP and SS after RFLAGS.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
-pub struct TaskContext {
-    // General purpose registers (saved/restored by our code)
+pub struct SavedContext {
     pub r15: u64,
     pub r14: u64,
     pub r13: u64,
@@ -33,81 +37,44 @@ pub struct TaskContext {
     pub rcx: u64,
     pub rbx: u64,
     pub rax: u64,
-
-    // Interrupt stack frame (pushed by CPU on interrupt)
     pub rip: u64,
     pub cs: u64,
     pub rflags: u64,
-    pub rsp: u64,
-    pub ss: u64,
 }
 
-impl TaskContext {
-    /// Create a new context for a user-mode task
-    pub fn new_user(entry_point: u64, user_stack_top: u64) -> Self {
-        let user_code = (GDT.1.user_code.0 | 3) as u64;
-        let user_data = (GDT.1.user_data.0 | 3) as u64;
+// These sizes are part of the assembly/Rust contract in switch.rs.
+const _: () = assert!(core::mem::size_of::<SavedContext>() == 18 * 8);
 
-        Self {
-            // General purpose registers start at 0
-            r15: 0,
-            r14: 0,
-            r13: 0,
-            r12: 0,
-            r11: 0,
-            r10: 0,
-            r9: 0,
-            r8: 0,
-            rbp: 0,
-            rdi: 0,
-            rsi: 0,
-            rdx: 0,
-            rcx: 0,
-            rbx: 0,
-            rax: 0,
+/// Extra part of the initial `iretq` frame used to enter Ring 3.
+#[repr(C)]
+struct InitialUserContext {
+    common: SavedContext,
+    user_rsp: u64,
+    user_ss: u64,
+}
 
-            // Interrupt frame for iretq
-            rip: entry_point,
-            cs: user_code,
-            rflags: 0x200, // IF (Interrupt Flag) enabled
-            rsp: user_stack_top,
-            ss: user_data,
-        }
+const _: () = assert!(core::mem::size_of::<InitialUserContext>() == 20 * 8);
+
+/// Every task owns an aligned kernel stack. It contains the saved interrupt
+/// frame while the task is not running.
+#[repr(C, align(16))]
+pub struct KernelStack {
+    bytes: [u8; KERNEL_STACK_SIZE],
+}
+
+impl KernelStack {
+    fn new() -> Box<Self> {
+        Box::new(Self {
+            bytes: [0; KERNEL_STACK_SIZE],
+        })
     }
 
-    pub fn new_kernel(entry_point: u64, kernel_stack_top: u64) -> Self {
-        let kernel_code = GDT.1.code.0 as u64;
-        let kernel_data = GDT.1.data.0 as u64;
-
-        Self {
-            // General purpose registers start at 0
-            r15: 0,
-            r14: 0,
-            r13: 0,
-            r12: 0,
-            r11: 0,
-            r10: 0,
-            r9: 0,
-            r8: 0,
-            rbp: 0,
-            rdi: 0,
-            rsi: 0,
-            rdx: 0,
-            rcx: 0,
-            rbx: 0,
-            rax: 0,
-
-            // Interrupt frame for iretq
-            rip: entry_point,
-            cs: kernel_code,
-            rflags: 0x200, // IF (Interrupt Flag) enabled
-            rsp: kernel_stack_top,
-            ss: kernel_data,
-        }
+    fn top(&self) -> u64 {
+        self.bytes.as_ptr() as u64 + KERNEL_STACK_SIZE as u64
     }
 }
 
-/// Task state
+/// Task state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskState {
     Ready,
@@ -116,30 +83,37 @@ pub enum TaskState {
     Sleeping,
 }
 
-/// A type representing user/kernel tasks
+/// Whether a task executes in userspace or kernel space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskType {
     User,
     Kernel,
 }
 
-/// A single task/process
+/// A task/process.
 pub struct Task {
     pub id: u64,
     pub state: TaskState,
-    pub context: TaskContext,
+
+    /// RSP value pointing at the saved register/interrupt frame on this task's
+    /// own kernel stack. The interrupt assembly restores directly from here.
+    pub saved_rsp: u64,
+
+    /// Entry address, retained for diagnostics; not used for context switching.
+    pub entry_point: u64,
+
     pub task_type: TaskType,
     pub waiting_irq: Option<u8>,
 
-    /// Kernel-mode stack for this task (used when handling interrupts from this task)
-    pub kernel_stack: Box<[u8; KERNEL_STACK_SIZE]>,
+    // Keep the allocation alive for as long as saved_rsp can point into it.
+    kernel_stack: Box<KernelStack>,
 }
 
 impl Task {
-    /// Create a new task from an ELF binary
+    /// Create a new userspace task from an ELF binary.
     ///
-    /// Loads the ELF into memory at its specified virtual addresses,
-    /// allocates a user stack, and creates the task context.
+    /// The ELF loader maps the image and its user stack. This function creates
+    /// the first kernel-side saved context on the task's private kernel stack.
     pub unsafe fn from_elf(
         elf_data: &[u8],
         mapper: &mut OffsetPageTable,
@@ -148,55 +122,96 @@ impl Task {
     ) -> Result<Self, elf::Error> {
         let id = NEXT_TASK_ID.fetch_add(1, Ordering::SeqCst);
 
-        // Load ELF and allocate user stack
         let elf::ElfLoadResult {
             entry_point,
             stack_top,
         } = elf::load_elf(elf_data, mapper, frame_allocator, phys_mem_offset)?;
 
-        // Allocate kernel stack for this task (used during interrupts)
-        // TODO: Consider something better
-        let kernel_stack = Box::new([0u8; KERNEL_STACK_SIZE]);
+        let kernel_stack = KernelStack::new();
+        let kernel_stack_top = kernel_stack.top();
 
-        // Create context with ELF entry point and mapped stack
-        let context = TaskContext::new_user(entry_point, stack_top);
+        let user_code = (GDT.1.user_code.0 | 3) as u64;
+        let user_data = (GDT.1.user_data.0 | 3) as u64;
 
-        Ok(Task {
+        let initial_context = InitialUserContext {
+            common: SavedContext {
+                rip: entry_point,
+                cs: user_code,
+                // Reserved bit 1 must be set; IF enables maskable interrupts
+                // after iretq enters userspace.
+                rflags: 0x202,
+                ..SavedContext::default()
+            },
+            user_rsp: stack_top,
+            user_ss: user_data,
+        };
+
+        let saved_rsp = kernel_stack_top - core::mem::size_of::<InitialUserContext>() as u64;
+        unsafe {
+            (saved_rsp as *mut InitialUserContext).write(initial_context);
+        }
+
+        Ok(Self {
             id,
             state: TaskState::Ready,
-            context,
+            saved_rsp,
+            entry_point,
             task_type: TaskType::User,
             waiting_irq: None,
             kernel_stack,
         })
     }
 
-    /// Create a new kernel task from a function
-    /// The function must never return (e.g. it can loop forever or call `switch_to_first_task()`)
+    /// Create a kernel task from a function that must never return.
     pub fn new_kernel(function: fn() -> !) -> Self {
         let id = NEXT_TASK_ID.fetch_add(1, Ordering::SeqCst);
+        let kernel_stack = KernelStack::new();
+        let kernel_stack_top = kernel_stack.top();
+        let entry_point = function as *const () as u64;
 
-        // Allocate kernel stack for this task
-        let kernel_stack = Box::new([0u8; KERNEL_STACK_SIZE]);
+        // For a same-CPL iretq, the CPU consumes only RIP, CS and RFLAGS.
+        // It leaves RSP pointing at this return-address slot. SysV x86-64
+        // requires RSP % 16 == 8 at function entry, so place the slot at top-8.
+        let fake_return_slot = kernel_stack_top - 8;
+        unsafe {
+            (fake_return_slot as *mut u64).write(kernel_task_returned as *const () as u64);
+        }
 
-        // Create context with function entry point and kernel stack
-        let context = TaskContext::new_kernel(
-            function as u64,
-            kernel_stack.as_ptr() as u64 + KERNEL_STACK_SIZE as u64,
-        );
+        let initial_context = SavedContext {
+            rip: entry_point,
+            cs: GDT.1.code.0 as u64,
+            rflags: 0x202,
+            ..SavedContext::default()
+        };
 
-        Task {
+        let saved_rsp = fake_return_slot - core::mem::size_of::<SavedContext>() as u64;
+        unsafe {
+            (saved_rsp as *mut SavedContext).write(initial_context);
+        }
+
+        Self {
             id,
             state: TaskState::Ready,
-            context,
+            saved_rsp,
+            entry_point,
             task_type: TaskType::Kernel,
             waiting_irq: None,
             kernel_stack,
         }
     }
 
-    /// Get the top of this task's kernel stack
+    /// Top of this task's kernel stack. Used for TSS.RSP0 and SYSCALL entry.
     pub fn kernel_stack_top(&self) -> u64 {
-        self.kernel_stack.as_ptr() as u64 + KERNEL_STACK_SIZE as u64
+        self.kernel_stack.top()
+    }
+}
+
+extern "C" fn kernel_task_returned() -> ! {
+    // This is only a defensive sentinel: a function passed to new_kernel()
+    // has type `fn() -> !` and must never reach its return address.
+    loop {
+        unsafe {
+            core::arch::asm!("cli; hlt", options(nomem, nostack));
+        }
     }
 }

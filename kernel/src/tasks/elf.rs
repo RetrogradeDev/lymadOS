@@ -57,6 +57,16 @@ pub fn load_elf(
         return Err(Error::MappingFailed("Not a 64-bit ELF"));
     }
 
+    // This loader maps PT_LOAD segments at their link-time virtual addresses
+    // but does not yet apply dynamic relocations. Accept fixed-address ET_EXEC
+    // images only; silently loading ET_DYN/PIE would leave pointer relocations
+    // uninitialised.
+    if header.e_type != 2 {
+        return Err(Error::MappingFailed(
+            "Only ET_EXEC ELF files are supported; PIE/ET_DYN needs relocations",
+        ));
+    }
+
     let entry = header.e_entry;
     let ph_offset = header.e_phoff as usize;
     let ph_count = header.e_phnum as usize;
