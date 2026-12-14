@@ -10,5 +10,5 @@ pub mod serial;
 pub fn init() {
     serial::init_serial();
 
-    mouse::init_mouse();
+    // mouse::init_mouse();
 }

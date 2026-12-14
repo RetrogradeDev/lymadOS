@@ -12,28 +12,38 @@ fn main() -> ! {
     loop {
         // Wait for the next scancode to be available via an interrupt, then read it using sys_port_in
         wair_irq(1); // Wait for IRQ 1 (keyboard)
+        loop {
+            let st = port_in(0x64);
+            if st & 0x01 == 0 {
+                break;
+            } // output buffer empty
+            let sc = port_in(0x60);
+            if st & 0x20 != 0 {
+                continue;
+            } // mouse byte, not ours
 
-        write_str("IRQ 1 received\n");
+            write_str("IRQ 1 received\n");
 
-        let scancode = port_in(0x60);
+            let scancode = port_in(0x60);
 
-        if scancode == 0xE0 {
-            extended = true;
-            continue;
-        }
+            if scancode == 0xE0 {
+                extended = true;
+                continue;
+            }
 
-        if scancode & 0x80 != 0 {
+            if scancode & 0x80 != 0 {
+                extended = false;
+                continue;
+            }
+
+            if let Some(text) = decode_scancode(scancode, extended) {
+                write_str(text);
+            } else {
+                write_unknown_scancode(scancode, extended);
+            }
+
             extended = false;
-            continue;
         }
-
-        if let Some(text) = decode_scancode(scancode, extended) {
-            write_str(text);
-        } else {
-            write_unknown_scancode(scancode, extended);
-        }
-
-        extended = false;
     }
 }
 

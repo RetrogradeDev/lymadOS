@@ -4,9 +4,11 @@
 // CPU state during task switches.
 
 use core::arch::asm;
+use core::sync::atomic::Ordering;
 
 use crate::drivers::apic::end_interrupt;
 use crate::irq;
+use crate::irq::PENDING_IRQS;
 use crate::serial_print;
 use crate::tasks::{SCHEDULER, task::TaskContext};
 
@@ -48,10 +50,6 @@ pub extern "C" fn timer_tick(context_ptr: *mut TaskContext) {
     if let Some(task_id) = scheduler.current_task_id() {
         serial_print!("{}", task_id);
     }
-
-    // Drain pending IRQs and wake any tasks waiting on them
-    // This must happen before schedule() so newly-woken tasks can be picked up
-    irq::drain_pending_irqs(&mut scheduler);
 
     // Try to schedule next task
     if let Some((old_ctx, new_ctx, new_kernel_stack)) = scheduler.schedule() {
@@ -289,16 +287,21 @@ pub extern "C" fn irq_handler_c(context_ptr: *mut TaskContext, irq_num: u64) {
     let mut scheduler = SCHEDULER.lock();
 
     // Wake tasks sleeping via sys_wait_irq(irq_num)
-    scheduler.wake_tasks_irq(irq_num as u8);
-
-    // If a now-ready driver task is selected, switch to it immediately.
-    if let Some((old_ctx, new_ctx, new_kernel_stack)) = scheduler.schedule() {
-        unsafe {
-            *old_ctx = *context;
-            *context = *new_ctx;
-            CURRENT_KERNEL_STACK = new_kernel_stack;
-            if !TSS_RSP0_PTR.is_null() {
-                *TSS_RSP0_PTR = new_kernel_stack;
+    let woke = scheduler.wake_irq(irq_num as u8);
+    if !woke {
+        // Nobody listening: leave a note
+        PENDING_IRQS[irq_num as usize].store(true, Ordering::Relaxed);
+    } else {
+        // Did wake somebody, schedule
+        // If a now-ready driver task is selected, switch to it immediately.
+        if let Some((old_ctx, new_ctx, new_kernel_stack)) = scheduler.schedule() {
+            unsafe {
+                *old_ctx = *context;
+                *context = *new_ctx;
+                CURRENT_KERNEL_STACK = new_kernel_stack;
+                if !TSS_RSP0_PTR.is_null() {
+                    *TSS_RSP0_PTR = new_kernel_stack;
+                }
             }
         }
     }

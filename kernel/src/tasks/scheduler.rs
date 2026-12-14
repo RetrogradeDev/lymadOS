@@ -185,18 +185,16 @@ impl Scheduler {
     }
 
     // Wake all tasks sleeping on a specific IRQ
-    pub fn wake_tasks_irq(&mut self, irq: u8) {
-        // Little trick to make borrow checker, could probably be optimized
-        for i in 0..self.tasks.len() {
-            let task_id = {
-                let task = &self.tasks[i];
-                (task.waiting_irq == Some(irq)).then_some(task.id)
-            };
-
-            if let Some(id) = task_id {
-                self.wake_task(id);
+    pub fn wake_irq(&mut self, irq: u8) -> bool {
+        let mut did_wake = false;
+        for task in &mut self.tasks {
+            if task.waiting_irq == Some(irq) {
+                task.state = TaskState::Ready;
+                did_wake = true;
             }
         }
+
+        did_wake
     }
 }
 
