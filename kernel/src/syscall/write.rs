@@ -1,4 +1,4 @@
-use crate::serial_println;
+use crate::{serial_print, serial_println};
 
 // Syscall 1: write - write string to fd
 // arg1 = fd (1 = stdout)
@@ -16,7 +16,7 @@ pub fn syscall_entry(arg1: u64, arg2: u64, arg3: u64) -> u64 {
             // Convert to string
             let msg = alloc::string::String::from_utf8_lossy(&msg);
 
-            serial_println!("[user] {}", msg);
+            serial_print!("[user] {}", msg);
             0 // Success
         }
         None => {

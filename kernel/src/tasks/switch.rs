@@ -2,7 +2,6 @@
 
 use crate::drivers::apic::end_interrupt;
 use crate::irq::PENDING_IRQS;
-use crate::serial_print;
 use crate::tasks::SCHEDULER;
 use core::sync::atomic::Ordering;
 
@@ -20,7 +19,7 @@ fn install_current_kernel_stack(stack_top: u64) {
 }
 
 fn schedule_from_interrupt(interrupted_rsp: u64) -> (u64, Option<u64>) {
-    let mut scheduler = SCHEDULER.lock();
+    let mut scheduler = SCHEDULER.try_lock().unwrap();
 
     if !scheduler.is_initialized() {
         return (interrupted_rsp, None);
@@ -39,8 +38,6 @@ fn schedule_from_interrupt(interrupted_rsp: u64) -> (u64, Option<u64>) {
 #[unsafe(no_mangle)]
 pub extern "C" fn timer_tick(interrupted_rsp: u64) -> u64 {
     let (next_rsp, next_stack_top) = schedule_from_interrupt(interrupted_rsp);
-
-    serial_print!(".");
 
     if let Some(stack_top) = next_stack_top {
         install_current_kernel_stack(stack_top);
@@ -300,10 +297,8 @@ pub extern "C" fn mouse_irq_entry() {
 pub extern "C" fn irq_handler_c(interrupted_rsp: u64, irq_num: u64) -> u64 {
     let irq = irq_num as u8;
 
-    serial_print!(",");
-
     let (next_rsp, next_stack_top) = {
-        let mut scheduler = SCHEDULER.lock();
+        let mut scheduler = SCHEDULER.try_lock().unwrap();
         let woke = scheduler.wake_irq(irq);
 
         if !woke {
