@@ -1,7 +1,9 @@
-use crate::tasks::{
-    SCHEDULER,
-    switch::DEBUG_IDLE_ENTRY_RSP,
-    task::{Task, TaskState, TaskType},
+use crate::{
+    serial_println,
+    tasks::{
+        SCHEDULER,
+        task::{Task, TaskState, TaskType},
+    },
 };
 use alloc::vec::Vec;
 use x86_64::instructions::interrupts;
@@ -11,15 +13,6 @@ fn idle_task() -> ! {
     loop {
         interrupts::enable_and_hlt();
     }
-}
-#[unsafe(naked)]
-fn idle_task_entry() -> ! {
-    core::arch::naked_asm!(
-        "mov qword ptr [rip + {entry_rsp}], rsp",
-        "jmp {idle}",
-        entry_rsp = sym DEBUG_IDLE_ENTRY_RSP,
-        idle = sym idle_task,
-    );
 }
 
 /// Simple round-robin scheduler
@@ -57,7 +50,7 @@ impl Scheduler {
 
         // The idle task guarantees that there is always something runnable
         // when all ordinary tasks are sleeping or blocked.
-        self.add_task(Task::new_kernel(idle_task_entry));
+        self.add_task(Task::new_kernel(idle_task));
 
         if let Some(first) = self
             .tasks
@@ -109,16 +102,6 @@ impl Scheduler {
         }
 
         let old = self.current;
-        let old_top = self.tasks[old].kernel_stack_top();
-        let old_bottom = old_top - crate::tasks::KERNEL_STACK_SIZE as u64;
-        crate::serial_println!(
-            "[SCHED] Old task {}: state={:?}, interrupted_rsp={:#x}, stack=[{:#x}, {:#x})",
-            self.tasks[old].id,
-            self.tasks[old].state,
-            interrupted_rsp,
-            old_bottom,
-            old_top,
-        );
         self.tasks[old].saved_rsp = interrupted_rsp;
 
         if self.tasks[old].state == TaskState::Running {
@@ -134,16 +117,6 @@ impl Scheduler {
                 self.tasks[candidate].state = TaskState::Running;
 
                 let next = &self.tasks[candidate];
-                let next_top = next.kernel_stack_top();
-                let next_bottom = next_top - crate::tasks::KERNEL_STACK_SIZE as u64;
-
-                crate::serial_println!(
-                    "[SCHED] Next task {}: saved_rsp={:#x}, stack=[{:#x}, {:#x})",
-                    next.id,
-                    next.saved_rsp,
-                    next_bottom,
-                    next_top,
-                );
 
                 return next.saved_rsp;
             }

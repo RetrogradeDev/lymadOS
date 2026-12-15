@@ -98,22 +98,6 @@ extern "x86-interrupt" fn page_fault_handler(
     serial_println!("Error Code: {:?}", error_code);
     serial_println!("{:#?}", stack_frame);
 
-    unsafe {
-        crate::serial_println!(
-            "DEBUG_RESTORED_RSP = {:#x}",
-            core::ptr::read_volatile(core::ptr::addr_of!(
-                crate::tasks::switch::DEBUG_RESTORED_RSP
-            ))
-        );
-
-        crate::serial_println!(
-            "DEBUG_IDLE_ENTRY_RSP = {:#x}",
-            core::ptr::read_volatile(core::ptr::addr_of!(
-                crate::tasks::switch::DEBUG_IDLE_ENTRY_RSP
-            ))
-        );
-    }
-
     exit_qemu(QemuExitCode::Failed)
 }
 
