@@ -8,6 +8,7 @@ pub mod elf;
 pub mod scheduler;
 pub mod switch;
 pub mod syscall;
+pub mod syscall_nums;
 pub mod task;
 
 /// Kernel stack size for each task, keep this a multiple of 16

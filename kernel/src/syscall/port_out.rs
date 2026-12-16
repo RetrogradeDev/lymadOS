@@ -4,7 +4,7 @@ use x86_64::instructions::port::Port;
 /// This syscall allows user-space programs to write a byte to an I/O port.
 /// It takes two arguments: the port number and the value to write.
 /// Returns 0 on success, or -1 on failure.
-pub fn syscall_entry(arg1: u64, arg2: u64) -> u64 {
+pub fn sys_port_out(arg1: u64, arg2: u64) -> u64 {
     let port = arg1 as u16;
     let value = arg2 as u8;
 

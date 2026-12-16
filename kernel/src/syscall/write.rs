@@ -5,7 +5,7 @@ use crate::{serial_print, serial_println};
 // arg2 = pointer to the string in userspace
 // arg3 = length of the string
 // Returns: 0 on success, error code on failure
-pub fn syscall_entry(arg1: u64, arg2: u64, arg3: u64) -> u64 {
+pub fn sys_write(arg1: u64, arg2: u64, arg3: u64) -> u64 {
     if arg1 != 1 {
         // Only stdout (fd=1) is supported for now
         return 1; // EBADF - bad file descriptor

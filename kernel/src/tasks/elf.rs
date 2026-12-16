@@ -1,12 +1,13 @@
 // Elf parser and loader
 
-use goblin::elf64::header::Header;
-use goblin::elf64::program_header::ProgramHeader;
+use goblin::elf64::header::{ET_EXEC, Header};
+use goblin::elf64::program_header::{PF_X, PT_LOAD, ProgramHeader};
 use x86_64::{
     VirtAddr,
     structures::paging::{FrameAllocator, Mapper, PageTableFlags, Size4KiB},
 };
 
+use crate::mm::slub::PAGE_SIZE;
 use crate::{mm::user::map_user_page, serial_println};
 
 /// User stack is placed at a fixed address below the kernel
@@ -14,7 +15,7 @@ use crate::{mm::user::map_user_page, serial_println};
 pub const USER_STACK_TOP: u64 = 0x7FFFFF000;
 /// Size of user stack: 16 pages = 64 KiB
 pub const USER_STACK_PAGES: u64 = 16;
-pub const USER_STACK_SIZE: u64 = USER_STACK_PAGES * 4096;
+pub const USER_STACK_SIZE: u64 = USER_STACK_PAGES * PAGE_SIZE as u64;
 
 #[derive(Debug)]
 pub enum Error {
@@ -61,7 +62,7 @@ pub fn load_elf(
     // but does not yet apply dynamic relocations. Accept fixed-address ET_EXEC
     // images only; silently loading ET_DYN/PIE would leave pointer relocations
     // uninitialised.
-    if header.e_type != 2 {
+    if header.e_type != ET_EXEC {
         return Err(Error::MappingFailed(
             "Only ET_EXEC ELF files are supported; PIE/ET_DYN needs relocations",
         ));
@@ -90,7 +91,7 @@ pub fn load_elf(
         let ph: &ProgramHeader = unsafe { &*(ph_ptr_offset as *const ProgramHeader) };
 
         // PT_LOAD = 1
-        if ph.p_type == 1 {
+        if ph.p_type == PT_LOAD {
             let vaddr_start = ph.p_vaddr;
             let memsz = ph.p_memsz;
             let filesz = ph.p_filesz;
@@ -112,7 +113,7 @@ pub fn load_elf(
             let mut page_flags = PageTableFlags::PRESENT
                 | PageTableFlags::USER_ACCESSIBLE
                 | PageTableFlags::WRITABLE; // Always writable for now to allow copy
-            if flags & 1 == 0 {
+            if flags & PF_X == 0 {
                 page_flags |= PageTableFlags::NO_EXECUTE;
             }
 
@@ -121,7 +122,7 @@ pub fn load_elf(
             let end_page = (vaddr_start + memsz + 0xFFF) & !0xFFF;
 
             // For each page, map it and copy the relevant portion of the segment
-            for page_vaddr in (start_page..end_page).step_by(4096) {
+            for page_vaddr in (start_page..end_page).step_by(PAGE_SIZE) {
                 // Map the page and get its physical address, plus whether it was newly allocated
                 let (phys_addr, is_new) = map_user_page(
                     mapper,
@@ -139,13 +140,13 @@ pub fn load_elf(
                 // that shared the same 4K page (e.g. .text and .rodata segments right next to each other).
                 if is_new {
                     unsafe {
-                        core::ptr::write_bytes(kernel_ptr, 0, 4096);
+                        core::ptr::write_bytes(kernel_ptr, 0, PAGE_SIZE);
                     }
                 }
 
                 // Calculate what portion of the segment falls in this page
                 let page_start = page_vaddr;
-                let page_end = page_vaddr + 4096;
+                let page_end = page_vaddr + PAGE_SIZE as u64;
 
                 // Calculate the range of the segment that overlaps with this page
                 let seg_start = vaddr_start;
@@ -195,7 +196,7 @@ pub fn load_elf(
         USER_STACK_PAGES
     );
 
-    for page_addr in (stack_bottom..USER_STACK_TOP).step_by(4096) {
+    for page_addr in (stack_bottom..USER_STACK_TOP).step_by(PAGE_SIZE) {
         // Map the stack page and get physical address
         let (phys_addr, _) = map_user_page(
             mapper,
@@ -208,7 +209,7 @@ pub fn load_elf(
         // Zero the stack page through kernel's physical memory mapping
         let kernel_ptr = (phys_mem_offset.as_u64() + phys_addr.as_u64()) as *mut u8;
         unsafe {
-            core::ptr::write_bytes(kernel_ptr, 0, 4096);
+            core::ptr::write_bytes(kernel_ptr, 0, PAGE_SIZE);
         }
     }
 

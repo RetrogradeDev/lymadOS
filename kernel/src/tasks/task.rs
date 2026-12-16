@@ -89,7 +89,6 @@ impl KernelStack {
 pub enum TaskState {
     Ready,
     Running,
-    Blocked,
     Sleeping,
 }
 

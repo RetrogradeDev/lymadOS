@@ -16,7 +16,7 @@ fn idle_task() -> ! {
 }
 
 /// Simple round-robin scheduler
-// TODO: More advanced scheduling algorithms, task sleeping/waking, inter-task communication, etc.
+// TODO: More advanced scheduling algorithms, inter-task communication, etc.
 pub struct Scheduler {
     tasks: Vec<Task>,
     current: usize,
@@ -87,10 +87,6 @@ impl Scheduler {
         self.tasks.get(self.current).map(|task| task.task_type)
     }
 
-    pub fn current_entry_point(&self) -> Option<u64> {
-        self.tasks.get(self.current).map(|task| task.entry_point)
-    }
-
     /// Save the current interrupt-frame RSP and choose the next ready task.
     ///
     /// `interrupted_rsp` points at the saved GPRs on the current task's own
@@ -144,13 +140,6 @@ impl Scheduler {
         }
     }
 
-    /// Put the current task to sleep
-    pub fn sleep_current_task(&mut self) {
-        if let Some(current_id) = self.current_task_id() {
-            self.sleep_task(current_id);
-        }
-    }
-
     /// Put the current task to sleep until an IRQ occurs
     pub fn sleep_task_irq(&mut self, task_id: u64, irq: u8) {
         if let Some(task) = self.get_task_by_id_mut(task_id) {
@@ -169,7 +158,7 @@ impl Scheduler {
     /// Wake a sleeping task
     pub fn wake_task(&mut self, task_id: u64) {
         if let Some(task) = self.get_task_by_id_mut(task_id) {
-            if task.state == TaskState::Sleeping || task.state == TaskState::Blocked {
+            if task.state == TaskState::Sleeping {
                 task.state = TaskState::Ready;
             }
             task.waiting_irq = None;

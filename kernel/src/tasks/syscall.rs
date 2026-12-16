@@ -14,7 +14,14 @@ use x86_64::{
     },
 };
 
-use crate::{gdt::GDT, serial_println, syscall, tasks::switch::CURRENT_KERNEL_STACK};
+use crate::{
+    gdt::GDT,
+    serial_println, syscall,
+    tasks::{
+        switch::CURRENT_KERNEL_STACK,
+        syscall_nums::{ERROR_CODE, SYS_PORT_IN, SYS_PORT_OUT, SYS_WAIT_IRQ, SYS_WRITE},
+    },
+};
 
 /// Temporary storage for user RSP during syscall entry
 /// Needed because we can't use any registers as scratch without clobbering syscall args
@@ -251,17 +258,17 @@ extern "C" fn syscall_entry(
     _arg5: u64,
 ) -> u64 {
     match syscall_num {
-        1 => syscall::write::syscall_entry(arg1, arg2, arg3),
+        SYS_WRITE => syscall::write::sys_write(arg1, arg2, arg3),
 
         // TODO: Figure out better syscall numbers
-        16 => syscall::port_in::syscall_entry(arg1),
-        17 => syscall::port_out::syscall_entry(arg1, arg2),
+        SYS_PORT_IN => syscall::port_in::sys_port_in(arg1),
+        SYS_PORT_OUT => syscall::port_out::sys_port_out(arg1, arg2),
 
-        32 => syscall::wair_irq::syscall_entry(arg1 as u8),
+        SYS_WAIT_IRQ => syscall::wait_irq::sys_wait_irq(arg1 as u8),
 
         _ => {
             serial_println!("[kernel] Unknown syscall: num={}", syscall_num);
-            u64::MAX // Return error
+            ERROR_CODE // Return error
         }
     }
 }

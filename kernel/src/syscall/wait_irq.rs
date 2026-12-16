@@ -8,7 +8,7 @@ use crate::interrupts::RESCHEDULE_VECTOR;
 use crate::irq::PENDING_IRQS;
 use crate::tasks::scheduler::with_scheduler;
 
-pub fn syscall_entry(irq: u8) -> u64 {
+pub fn sys_wait_irq(irq: u8) -> u64 {
     if irq >= 16 {
         panic!("Bad irq");
     }

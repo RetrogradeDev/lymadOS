@@ -6,7 +6,6 @@ extern crate alloc;
 use x86_64::instructions::hlt;
 
 pub mod drivers;
-pub mod events;
 pub mod framebuffer;
 pub mod gdt;
 pub mod graphics;

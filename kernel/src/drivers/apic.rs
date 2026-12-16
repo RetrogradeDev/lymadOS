@@ -7,6 +7,8 @@ use x86_64::{
 
 use crate::{drivers::acpi::read_acpi_tables, interrupts::InterruptIndex, serial_println};
 
+const TIMER_DIV: u32 = 50_000;
+
 static LAPIC_ADDR: Lazy<Mutex<LAPICAddress>> = Lazy::new(|| Mutex::new(LAPICAddress::new()));
 
 // Credits to u/xcompute, this is based on their work
@@ -120,7 +122,7 @@ unsafe fn init_timer(lapic_pointer: *mut u32) {
     // Configure timer
     // Vector 0x20, Periodic Mode (bit 17), Not masked (bit 16 = 0)
     let lvt_timer = unsafe { lapic_pointer.offset(APICOffset::LvtT as isize / 4) };
-    unsafe { lvt_timer.write_volatile(0x20 | (1 << 17)) };
+    unsafe { lvt_timer.write_volatile(InterruptIndex::Timer as u32 | (1 << 17)) };
 
     // Set divider to 16
     let tdcr = unsafe { lapic_pointer.offset(APICOffset::Tdcr as isize / 4) };
@@ -128,7 +130,7 @@ unsafe fn init_timer(lapic_pointer: *mut u32) {
 
     // Set initial count - smaller value for more frequent interrupts
     let ticr = unsafe { lapic_pointer.offset(APICOffset::Ticr as isize / 4) };
-    unsafe { ticr.write_volatile(50_000) }; // Very slow // TODO: Spead this up when more processes
+    unsafe { ticr.write_volatile(TIMER_DIV) };
 
     serial_println!("Local APIC timer initialized");
 }
