@@ -6,12 +6,12 @@ It should should have:
 - [x] working memory management 
 - [ ] kernel mapped in the lower half
 - [ ] FAT32 filesystem
-- [ ] interrupts
+- [x] interrupts
 - [x] UEFI bootloader
-- [ ] APIC timer
-- [ ] syscalls
-- [ ] task scheduler
-- [ ] userland
+- [x] APIC timer
+- [x] syscalls
+- [x] task scheduler
+- [x] userland
 - [ ] elf parser
 - [ ] VFS
 - [ ] basic compatibility with Linux syscalls

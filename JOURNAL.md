@@ -29,3 +29,9 @@ Alright, I spent 30 minutes figuring our how to enable the mouse by sending data
 
 # 2/2/2026 3h (today and yesterday combined)
 I spent some time yesterday and today implementing a basic userland switching, state saving and loading and syscalls. It was a bit tricky, but I think I got it working. I will first test it a bit more before writing about it in detail. After that, I'll think really hard about a good design for driver and syscall handling. I was thinking about making it really modular, so drivers can specify what other drivers they depend on, and subscribe and push events.
+
+# 13-15/12/2026 6h (combined)
+I finally started working on this project again. It took a while to understand everything again, but
+I after fixing several memory and allocator related bugs, some deadlocks and some IRQ problems I managed
+to get the kernel, with userland and kernel tasks, running and printing key presses, so I'm pretty happy
+about that. I'll now rewrite some old and unreadable code and fix the tests.
