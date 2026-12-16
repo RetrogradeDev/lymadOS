@@ -11,8 +11,8 @@ use core::panic::PanicInfo;
 use bootloader_api::{BootInfo, BootloaderConfig, config::Mapping, entry_point};
 
 use kernel::{
-    framebuffer::Framebuffer,
-    graphics::test_framebuffer,
+    // framebuffer::Framebuffer,
+    // graphics::test_framebuffer,
     mm::{allocator, memory::BootInfoFrameAllocator, user::BuddyFrameAllocator},
     serial_println,
     tasks::{scheduler::with_scheduler, switch::switch_to_first_task, task::Task},
@@ -35,15 +35,15 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
 
     let phys_mem_offset = VirtAddr::new(boot_info.physical_memory_offset.into_option().unwrap());
     let mut mapper = unsafe { kernel::mm::memory::init(phys_mem_offset) };
-    let mut frame_allocator = unsafe { BootInfoFrameAllocator::init(&boot_info.memory_regions) };
+    let frame_allocator = unsafe { BootInfoFrameAllocator::init(&boot_info.memory_regions) };
 
     serial_println!("Initializing graphics...");
 
-    let mut framebuffer = Framebuffer::new(
-        boot_info.framebuffer.take().unwrap(),
-        &mut frame_allocator,
-        phys_mem_offset.as_u64(),
-    );
+    // let mut framebuffer = Framebuffer::new(
+    //     boot_info.framebuffer.take().unwrap(),
+    //     &mut frame_allocator,
+    //     phys_mem_offset.as_u64(),
+    // );
 
     // serial_println!("Testing graphics...");
 
@@ -63,7 +63,7 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
 
     // serial_println!("Done");
 
-    test_framebuffer(&mut framebuffer);
+    // test_framebuffer(&mut framebuffer);
 
     serial_println!("Initializing heap...");
 
