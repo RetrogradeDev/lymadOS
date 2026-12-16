@@ -57,11 +57,11 @@ pub static IDT: Lazy<InterruptDescriptorTable> = Lazy::new(|| {
     // the same transmute trick as the timer handler.
     unsafe {
         let handler: extern "x86-interrupt" fn(InterruptStackFrame) =
-            core::mem::transmute(crate::tasks::switch::keyboard_irq_entry as *const ());
+            core::mem::transmute(crate::irq::keyboard_irq_entry as *const ());
         idt[InterruptIndex::Keyboard as u8].set_handler_fn(handler);
 
         let handler: extern "x86-interrupt" fn(InterruptStackFrame) =
-            core::mem::transmute(crate::tasks::switch::mouse_irq_entry as *const ());
+            core::mem::transmute(crate::irq::mouse_irq_entry as *const ());
         idt[InterruptIndex::Mouse as u8].set_handler_fn(handler);
     }
 
