@@ -1,5 +1,6 @@
 #![no_std]
 #![feature(abi_x86_interrupt)]
+#![feature(atomic_ptr_null)]
 
 extern crate alloc;
 

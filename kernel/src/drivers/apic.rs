@@ -1,5 +1,6 @@
+use core::sync::atomic::{AtomicPtr, Ordering};
+
 use acpi::platform::InterruptModel;
-use spin::{Lazy, Mutex};
 use x86_64::{
     PhysAddr, VirtAddr,
     structures::paging::{FrameAllocator, Mapper, PhysFrame, Size4KiB},
@@ -9,7 +10,7 @@ use crate::{drivers::acpi::read_acpi_tables, interrupts::InterruptIndex, serial_
 
 const TIMER_DIV: u32 = 50_000;
 
-static LAPIC_ADDR: Lazy<Mutex<LAPICAddress>> = Lazy::new(|| Mutex::new(LAPICAddress::new()));
+static LAPIC_ADDR: AtomicPtr<u32> = AtomicPtr::<u32>::null();
 
 // Credits to u/xcompute, this is based on their work
 
@@ -83,21 +84,6 @@ pub enum APICOffset {
     R0x3F0 = 0x3F0,   // RESERVED = 0x3F0
 }
 
-pub struct LAPICAddress {
-    address: *mut u32,
-}
-
-unsafe impl Send for LAPICAddress {}
-unsafe impl Sync for LAPICAddress {}
-
-impl LAPICAddress {
-    pub fn new() -> Self {
-        Self {
-            address: core::ptr::null_mut(),
-        }
-    }
-}
-
 unsafe fn init_local_apic(
     local_apic_addr: usize,
     mapper: &mut impl Mapper<Size4KiB>,
@@ -106,7 +92,7 @@ unsafe fn init_local_apic(
     let virtual_address = map_apic(local_apic_addr as u64, mapper, frame_allocator);
 
     let lapic_pointer = virtual_address.as_mut_ptr::<u32>();
-    LAPIC_ADDR.lock().address = lapic_pointer;
+    LAPIC_ADDR.store(lapic_pointer, Ordering::Relaxed);
 
     unsafe {
         init_timer(lapic_pointer);
@@ -206,7 +192,7 @@ fn map_apic(
 
 pub fn end_interrupt() {
     unsafe {
-        let lapic_ptr = LAPIC_ADDR.lock().address;
+        let lapic_ptr = LAPIC_ADDR.load(Ordering::Relaxed);
         lapic_ptr
             .offset(APICOffset::Eoi as isize / 4)
             .write_volatile(0);
