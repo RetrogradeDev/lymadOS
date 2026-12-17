@@ -4,4 +4,7 @@
 bindeps = true
 
 [target.x86_64-unknown-none]
-rustflags = ["-g"]
+rustflags = [
+    "-g",
+    "-C", "relocation-model=pie",
+]

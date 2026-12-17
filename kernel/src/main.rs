@@ -20,9 +20,26 @@ use kernel::{
 use x86_64::VirtAddr;
 use x86_64::instructions::interrupts;
 
+// Standard x86-64 higher-half kernel base
+// This is in PML4 entry 511, matching the kernel code model
+const KERNEL_BASE: u64 = 0xFFFF_FFFF_8000_0000;
+
+// Keep all dynamically allocated bootloader mappings in the upper half
+const DYNAMIC_RANGE_START: u64 = 0xFFFF_8000_0000_0000;
+const DYNAMIC_RANGE_END: u64 = KERNEL_BASE - 0x1000;
+
 static BOOTLOADER_CONFIG: BootloaderConfig = {
     let mut config = BootloaderConfig::new_default();
+
+    // Load the kernel image in higher-half address
+    config.mappings.kernel_base = Mapping::FixedAddress(KERNEL_BASE);
+
+    // Keep the bootloaders dynamic mappings in the upper half
+    config.mappings.dynamic_range_start = Some(DYNAMIC_RANGE_START);
+    config.mappings.dynamic_range_end = Some(DYNAMIC_RANGE_END);
+
     config.mappings.physical_memory = Some(Mapping::Dynamic);
+
     config
 };
 
@@ -32,6 +49,16 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
     kernel::init(); // If you dare to call serial_print before this, I'm not responsible for the consequences...
 
     serial_println!("Hello World!");
+
+    serial_println!(
+        "Kernel addr: {:x}\nKernel len: {:x}\nimg offset: {:x}\nmem offset: {:x}\nstack bottem: {:x}\nkernel: {:x}",
+        boot_info.kernel_addr,
+        boot_info.kernel_len,
+        boot_info.kernel_image_offset,
+        boot_info.physical_memory_offset.into_option().unwrap(),
+        boot_info.kernel_stack_bottom,
+        main as *const () as u64
+    );
 
     let phys_mem_offset = VirtAddr::new(boot_info.physical_memory_offset.into_option().unwrap());
     let mut mapper = unsafe { kernel::mm::memory::init(phys_mem_offset) };

@@ -4,7 +4,7 @@ I'll try to document my progress in JOURNAL.md (or not, idk how boot will work),
 
 It should should have:
 - [x] working memory management 
-- [ ] kernel mapped in the lower half
+- [x] kernel mapped in the upper half
 - [ ] FAT32 filesystem
 - [x] interrupts
 - [x] UEFI bootloader
