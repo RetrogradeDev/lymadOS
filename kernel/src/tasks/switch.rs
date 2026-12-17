@@ -105,6 +105,9 @@ pub extern "C" fn yield_interrupt_entry() {
 /// Enter the first task from the boot stack. The initial context has the same
 /// layout as a context produced by the interrupt stubs, so the restore path is
 /// identical. Interrupts must remain disabled until iretq enters the task.
+///
+/// # Safety
+/// first task and it's context need to be valid and interrupts must remain disabled.
 pub unsafe fn switch_to_first_task() -> ! {
     use crate::tasks::{scheduler::with_scheduler, task::TaskType};
     use core::arch::asm;
@@ -122,7 +125,7 @@ pub unsafe fn switch_to_first_task() -> ! {
     install_current_kernel_stack(stack_top);
 
     let data_selector = match task_type {
-        TaskType::User => (crate::gdt::GDT.1.user_data.0 | 3) as u16,
+        TaskType::User => crate::gdt::GDT.1.user_data.0 | 3,
         TaskType::Kernel => crate::gdt::GDT.1.data.0,
     };
 

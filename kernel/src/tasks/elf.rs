@@ -80,7 +80,7 @@ fn copy_page(
         VirtAddr::new(page_vaddr),
         page_flags,
     )
-    .map_err(|e| Error::MappingFailed(e))?;
+    .map_err(Error::MappingFailed)?;
 
     // Calculate kernel-accessible address for this physical frame
     let kernel_ptr = (phys_mem_offset.as_u64() + phys_addr.as_u64()) as *mut u8;
@@ -159,7 +159,7 @@ fn alloc_stack(
             VirtAddr::new(page_addr),
             stack_flags,
         )
-        .map_err(|e| Error::MappingFailed(e))?;
+        .map_err(Error::MappingFailed)?;
 
         // Zero the stack page through kernel's physical memory mapping
         let kernel_ptr = (phys_mem_offset.as_u64() + phys_addr.as_u64()) as *mut u8;

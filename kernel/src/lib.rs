@@ -1,6 +1,9 @@
 #![no_std]
 #![feature(abi_x86_interrupt)]
 #![feature(atomic_ptr_null)]
+// Linting rules
+#![allow(clippy::new_without_default)]
+#![warn(clippy::missing_safety_doc)]
 
 extern crate alloc;
 

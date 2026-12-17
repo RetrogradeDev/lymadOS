@@ -18,7 +18,10 @@ impl PageProvider for GlobalPageAllocator {
     }
 
     /// Free a block previously allocated with the same order
-    fn free_pages(&mut self, ptr: *mut u8, order: usize) {
+    ///
+    /// # Safety
+    /// needs to be valid block
+    unsafe fn free_pages(&mut self, ptr: *mut u8, order: usize) {
         unsafe { self.frame_allocator.dealloc(ptr, order) };
     }
 }
@@ -125,7 +128,7 @@ unsafe impl GlobalAlloc for SlubAllocator {
 
             let mut provider = PAGE_ALLOCATOR.lock();
             if let Some(provider) = provider.as_mut() {
-                provider.free_pages(allocation, order);
+                unsafe { provider.free_pages(allocation, order) };
             }
             return;
         }

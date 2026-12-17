@@ -56,7 +56,7 @@ fn read_user_bytes(ptr: u64, len: u64) -> Option<alloc::vec::Vec<u8>> {
     let mut result = Vec::with_capacity(len as usize);
 
     for i in 0..len {
-        let addr = ptr + i as u64;
+        let addr = ptr + i;
         let byte = unsafe { *(addr as *const u8) };
         result.push(byte);
     }

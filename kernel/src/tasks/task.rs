@@ -123,6 +123,9 @@ impl Task {
     ///
     /// The ELF loader maps the image and its user stack. This function creates
     /// the first kernel-side saved context on the task's private kernel stack.
+    ///
+    /// # Safety
+    /// ELF needs to be valid, idk
     pub unsafe fn from_elf(
         elf_data: &[u8],
         mapper: &mut OffsetPageTable,

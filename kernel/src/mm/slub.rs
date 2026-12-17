@@ -9,7 +9,8 @@ pub const PAGE_SIZE: usize = 4096; // 4KiB pages
 /// order == 2 means four contiguous pages, and so on.
 pub trait PageProvider {
     fn alloc_pages(&mut self, order: usize) -> Option<*mut u8>;
-    fn free_pages(&mut self, ptr: *mut u8, order: usize);
+    /// # Safety
+    unsafe fn free_pages(&mut self, ptr: *mut u8, order: usize);
 }
 
 /// Metadata stored at the beginning of every slab page.
@@ -79,14 +80,14 @@ impl SCache {
         let align_mask = self.size - 1;
         let object_start_offset = (header_size + align_mask) & !align_mask;
         if object_start_offset >= PAGE_SIZE {
-            provider.free_pages(page_ptr, 0);
+            unsafe { provider.free_pages(page_ptr, 0) };
             return None;
         }
 
         let object_start = unsafe { page_ptr.add(object_start_offset) };
         let capacity = (PAGE_SIZE - object_start_offset) / self.size;
         if capacity == 0 {
-            provider.free_pages(page_ptr, 0);
+            unsafe { provider.free_pages(page_ptr, 0) };
             return None;
         }
 
@@ -119,6 +120,10 @@ impl SCache {
         Some(obj_ptr.as_ptr() as *mut u8)
     }
 
+    /// Dealloc a page
+    ///
+    /// # Safety
+    /// page needs to be allocated by the slub allocator
     pub unsafe fn dealloc(&mut self, allocation: *mut u8, provider: &mut impl PageProvider) {
         // Slab pages are allocated at order 0 and are page-aligned
         let page_ptr = (allocation as usize & !(PAGE_SIZE - 1)) as *mut u8;
@@ -132,7 +137,7 @@ impl SCache {
 
         if slab.in_use == 0 {
             self.remove_slab_from_partial(slab_ptr as *mut u8);
-            provider.free_pages(page_ptr, 0);
+            unsafe { provider.free_pages(page_ptr, 0) };
         } else if unsafe { (*obj_ptr).next.is_none() } {
             // The slab was full and has just become partial again.
             slab.next_slab = self.partial;

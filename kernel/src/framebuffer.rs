@@ -24,7 +24,7 @@ impl Framebuffer {
 
         // Calculate pages needed
         let buffer_size = stride * height * 4;
-        let pages_needed = (buffer_size + 4095) / 4096;
+        let pages_needed = buffer_size.div_ceil(4096);
 
         // Allocate pages directly from buddy allocator
         let phys_addr = allocator

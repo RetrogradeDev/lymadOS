@@ -85,11 +85,11 @@ impl BuddyAllocator {
         (buddy_relative_addr + self.offset) as *mut u8
     }
 
-    // Allocates a block of memory
-    // Returns a pointer to the start of the block
-    //
-    // # Safety
-    // The caller must ensure that the returned pointer is used correctly and that the order is valid
+    /// Allocates a block of memory
+    /// Returns a pointer to the start of the block
+    ///
+    /// # Safety
+    /// The caller must ensure that the returned pointer is used correctly and that the order is valid
     pub unsafe fn alloc(&mut self, order: usize) -> Option<*mut u8> {
         if order >= MAX_ORDER {
             return None;
@@ -133,10 +133,10 @@ impl BuddyAllocator {
         None
     }
 
-    // Deallocates a block of memory
-    //
-    // # Safety
-    // The caller must ensure that the pointer and order are valid and that the block was previously allocated, as misuse can lead to memory corruption.
+    /// Deallocates a block of memory
+    ///
+    /// # Safety
+    /// The caller must ensure that the pointer and order are valid and that the block was previously allocated, as misuse can lead to memory corruption.
     pub unsafe fn dealloc(&mut self, ptr: *mut u8, order: usize) {
         let addr = ptr as usize;
         if addr < self.offset || addr >= self.offset + MAX_PAGES * PAGE_SIZE {

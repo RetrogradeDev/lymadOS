@@ -97,7 +97,7 @@ pub static GDT: Lazy<(GlobalDescriptorTable, Selectors)> = Lazy::new(|| {
 
     // TSS lives inside a static TssCell, so this reference remains valid for
     // the lifetime of the GDT descriptor.
-    let tss = gdt.append(Descriptor::tss_segment(TssCell::get(&*TSS)));
+    let tss = gdt.append(Descriptor::tss_segment(TssCell::get(&TSS)));
 
     (
         gdt,
@@ -114,7 +114,7 @@ pub static GDT: Lazy<(GlobalDescriptorTable, Selectors)> = Lazy::new(|| {
 /// Update the kernel stack used by hardware when an interrupt transitions
 /// from Ring 3 to Ring 0. Call with maskable interrupts disabled.
 pub fn set_rsp0(stack_top: u64) {
-    TssCell::set_rsp0(&*TSS, stack_top);
+    TssCell::set_rsp0(&TSS, stack_top);
 }
 
 pub fn init() {
