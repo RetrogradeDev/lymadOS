@@ -10,7 +10,7 @@ use crate::tasks::scheduler::with_scheduler;
 
 pub fn sys_wait_irq(irq: u8) -> u64 {
     if irq >= 16 {
-        panic!("Bad irq");
+        return u64::MAX;
     }
 
     let must_sleep = with_scheduler(|scheduler| {
