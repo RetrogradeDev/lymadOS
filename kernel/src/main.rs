@@ -146,6 +146,8 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
 
     interrupts::enable();
 
+    let mut buddy_frame_alloc = BuddyFrameAllocator;
+
     serial_println!("Creating keyboard driver task...");
 
     static KEYBOARD_DRIVER_ELF: &[u8] = include_bytes!("resources/keyboard_driver.elf");
@@ -153,8 +155,6 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
         "Embedded keyboard_driver.elf: {} bytes",
         KEYBOARD_DRIVER_ELF.len()
     );
-
-    let mut buddy_frame_alloc = BuddyFrameAllocator;
 
     let keyboard_driver_task = match unsafe {
         Task::from_elf(KEYBOARD_DRIVER_ELF, &mut buddy_frame_alloc, phys_mem_offset)
@@ -172,6 +172,25 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
         keyboard_driver_task.entry_point
     );
 
+    static HELLO_DRIVER_ELF: &[u8] = include_bytes!("resources/hello_world.elf");
+    serial_println!("Embedded hello_world.elf: {} bytes", HELLO_DRIVER_ELF.len());
+
+    let hello_driver_task = match unsafe {
+        Task::from_elf(HELLO_DRIVER_ELF, &mut buddy_frame_alloc, phys_mem_offset)
+    } {
+        Ok(task) => task,
+        Err(e) => {
+            serial_println!("Failed to load hello driver ELF: {:?}", e);
+            panic!("Hello driver ELF loading failed");
+        }
+    };
+
+    serial_println!(
+        "Hello Driver Task {} created (entry=0x{:x})",
+        hello_driver_task.id,
+        hello_driver_task.entry_point
+    );
+
     // Do not allow the timer to preempt the boot thread after the scheduler
     // marks the first task Running but before switch_to_first_task installs
     // that task's initial saved_rsp. The first task enters with IF=1 in its
@@ -180,6 +199,7 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
 
     with_scheduler(|scheduler| {
         scheduler.add_task(keyboard_driver_task);
+        scheduler.add_task(hello_driver_task);
 
         serial_println!("Total tasks: {}", scheduler.task_count());
 

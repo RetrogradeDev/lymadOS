@@ -5,12 +5,12 @@ use core::arch::global_asm;
 
 #[unsafe(no_mangle)]
 fn main() -> ! {
-    print("Test");
-    print("More test");
-    print("Test");
+    print("Test\n");
+    print("More test\n");
+    print("Test\n");
 
     loop {
-        print("Hello, world!");
+        print("Hello, world!\n");
 
         // Sleep for a bit to avoid spamming the output too much
         for _ in 0..1_000_000 {
