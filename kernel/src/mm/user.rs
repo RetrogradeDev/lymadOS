@@ -42,12 +42,13 @@ pub fn map_user_page(
 
     let phys_addr = frame.start_address();
 
-    // 2. Map the page to the frame
-    unsafe {
-        mapper
-            .map_to(page, frame, flags, frame_allocator)
-            .map_err(|_| "Failed to map page")?
-            .flush();
+    // 2. Map the page to the frame. If mapping fails, give the data frame back
+    match unsafe { mapper.map_to(page, frame, flags, frame_allocator) } {
+        Ok(flush) => flush.flush(),
+        Err(_) => {
+            allocator::deallocate_frame(frame);
+            return Err("Failed to map page");
+        }
     }
 
     Ok((phys_addr, true))

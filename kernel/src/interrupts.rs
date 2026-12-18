@@ -93,6 +93,17 @@ extern "x86-interrupt" fn page_fault_handler(
 ) {
     use x86_64::registers::control::Cr2;
 
+    // A kernel-mode fault in a kernel PML4 slot that this address space is
+    // missing (the slot was filled after the address space was created):
+    // copy the entry from the master PML4 and retry the instruction.
+    if !error_code.contains(PageFaultErrorCode::USER_MODE) {
+        if let Ok(addr) = Cr2::read() {
+            if crate::mm::address_space::sync_kernel_slot(addr) {
+                return;
+            }
+        }
+    }
+
     serial_println!("EXCEPTION: PAGE FAULT");
     serial_println!("Accessed Address: {:?}", Cr2::read());
     serial_println!("Error Code: {:?}", error_code);

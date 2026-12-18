@@ -157,12 +157,7 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
     let mut buddy_frame_alloc = BuddyFrameAllocator;
 
     let keyboard_driver_task = match unsafe {
-        Task::from_elf(
-            KEYBOARD_DRIVER_ELF,
-            &mut mapper,
-            &mut buddy_frame_alloc,
-            phys_mem_offset,
-        )
+        Task::from_elf(KEYBOARD_DRIVER_ELF, &mut buddy_frame_alloc, phys_mem_offset)
     } {
         Ok(task) => task,
         Err(e) => {

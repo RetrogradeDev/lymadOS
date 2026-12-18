@@ -1,4 +1,4 @@
-use crate::{serial_print, serial_println};
+use crate::{mm::address_space::USER_SPACE_LIMIT, serial_print, serial_println};
 
 // Syscall 1: write - write string to fd
 // arg1 = fd (1 = stdout)
@@ -29,10 +29,6 @@ pub fn sys_write(arg1: u64, arg2: u64, arg3: u64) -> u64 {
         }
     }
 }
-
-/// User space address limit - addresses above this are kernel space
-/// Our kernel is mapped in the higher half, so user addresses should be below this
-const USER_SPACE_LIMIT: u64 = 0x0000_8000_0000_0000;
 
 /// Safely read a fixed-length buffer from user memory
 ///

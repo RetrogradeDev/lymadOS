@@ -6,7 +6,18 @@ use crate::{
     },
 };
 use alloc::vec::Vec;
-use x86_64::instructions::interrupts;
+use x86_64::{
+    instructions::interrupts,
+    structures::paging::{PhysFrame, Size4KiB},
+};
+
+/// The per-task CPU state that must be installed on every task switch:
+/// the kernel stack for syscalls/interrupts, and the page tables
+#[derive(Clone, Copy)]
+pub struct TaskEnv {
+    pub stack_top: u64,
+    pub root: PhysFrame<Size4KiB>,
+}
 
 /// An infinite loop that halts the CPU until the next interrupt
 fn idle_task() -> ! {
@@ -178,6 +189,14 @@ impl Scheduler {
         }
 
         did_wake
+    }
+
+    /// Everything the CPU must be pointed at to run the current task
+    pub fn current_env(&self) -> Option<TaskEnv> {
+        self.tasks.get(self.current).map(|task| TaskEnv {
+            stack_top: task.kernel_stack_top(),
+            root: task.page_table_root(),
+        })
     }
 }
 

@@ -5,7 +5,7 @@ use core::{
 
 use crate::{
     drivers::apic::end_interrupt,
-    tasks::{SCHEDULER, switch::install_current_kernel_stack},
+    tasks::{SCHEDULER, switch::install_task_env},
 };
 
 global_asm!(include_str!("reg_macros.S"));
@@ -43,7 +43,7 @@ pub extern "C" fn generic_irq_entry() {
 pub extern "C" fn irq_handler_c(interrupted_rsp: u64, irq_num: u64) -> u64 {
     let irq = irq_num as u8;
 
-    let (next_rsp, next_stack_top) = {
+    let (next_rsp, next_env) = {
         let mut scheduler = SCHEDULER.try_lock().unwrap();
         let woke = scheduler.wake_irq(irq);
 
@@ -54,17 +54,17 @@ pub extern "C" fn irq_handler_c(interrupted_rsp: u64, irq_num: u64) -> u64 {
             (interrupted_rsp, None)
         } else if scheduler.is_initialized() {
             let next_rsp = scheduler.schedule(interrupted_rsp);
-            let stack_top = scheduler
-                .current_kernel_stack_top()
+            let env = scheduler
+                .current_env()
                 .expect("scheduler selected a task without a kernel stack");
-            (next_rsp, Some(stack_top))
+            (next_rsp, Some(env))
         } else {
             (interrupted_rsp, None)
         }
     };
 
-    if let Some(stack_top) = next_stack_top {
-        install_current_kernel_stack(stack_top);
+    if let Some(env) = next_env {
+        install_task_env(env);
     }
 
     end_interrupt();

@@ -1,9 +1,12 @@
-use crate::tasks::{KERNEL_STACK_SIZE, elf};
+use crate::{
+    mm::address_space::{AddressSpace, kernel_root},
+    tasks::{KERNEL_STACK_SIZE, elf},
+};
 use alloc::boxed::Box;
 use core::sync::atomic::{AtomicU64, Ordering};
 use x86_64::{
     VirtAddr,
-    structures::paging::{FrameAllocator, OffsetPageTable, Size4KiB},
+    structures::paging::{FrameAllocator, PhysFrame, Size4KiB},
 };
 
 use crate::gdt::GDT;
@@ -116,6 +119,12 @@ pub struct Task {
 
     // Keep the allocation alive for as long as saved_rsp can point into it.
     kernel_stack: Box<KernelStack>,
+
+    /// The task's own page tables. None for kernel tasks, which run on the master address space.
+    ///
+    /// Dropping this frees the task's memory, so a Task must only be dropped from
+    /// thread context, and never while its address space is loaded in CR3
+    address_space: Option<AddressSpace>,
 }
 
 impl Task {
@@ -128,16 +137,23 @@ impl Task {
     /// ELF needs to be valid, idk
     pub unsafe fn from_elf(
         elf_data: &[u8],
-        mapper: &mut OffsetPageTable,
         frame_allocator: &mut impl FrameAllocator<Size4KiB>,
         phys_mem_offset: VirtAddr,
     ) -> Result<Self, elf::Error> {
         let id = NEXT_TASK_ID.fetch_add(1, Ordering::SeqCst);
 
+        let mut address_space = AddressSpace::new()
+            .map_err(|_| elf::Error::MappingFailed("out of memory creating address space"))?;
+
         let elf::ElfLoadResult {
             entry_point,
             stack_top,
-        } = elf::load_elf(elf_data, mapper, frame_allocator, phys_mem_offset)?;
+        } = elf::load_elf(
+            elf_data,
+            &mut address_space.mapper(),
+            frame_allocator,
+            phys_mem_offset,
+        )?;
 
         let kernel_stack = KernelStack::new();
         let kernel_stack_top = kernel_stack.top();
@@ -171,6 +187,7 @@ impl Task {
             task_type: TaskType::User,
             waiting_irq: None,
             kernel_stack,
+            address_space: Some(address_space),
         })
     }
 
@@ -217,12 +234,21 @@ impl Task {
             task_type: TaskType::Kernel,
             waiting_irq: None,
             kernel_stack,
+            address_space: None,
         }
     }
 
     /// Top of this task's kernel stack. Used for TSS.RSP0 and SYSCALL entry.
     pub fn kernel_stack_top(&self) -> u64 {
         self.kernel_stack.top()
+    }
+
+    /// The PML4 to load into CR3 when this task runs
+    pub fn page_table_root(&self) -> PhysFrame {
+        match &self.address_space {
+            Some(space) => space.root(),
+            None => kernel_root(),
+        }
     }
 }
 

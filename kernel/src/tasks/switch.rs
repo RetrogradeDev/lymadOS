@@ -1,7 +1,9 @@
 // Interrupt entry and task context switching
 
 use crate::drivers::apic::end_interrupt;
+use crate::mm::address_space;
 use crate::tasks::SCHEDULER;
+use crate::tasks::scheduler::TaskEnv;
 use core::arch::global_asm;
 
 global_asm!(include_str!("../reg_macros.S"));
@@ -11,15 +13,22 @@ global_asm!(include_str!("../reg_macros.S"));
 #[unsafe(no_mangle)]
 pub static mut CURRENT_KERNEL_STACK: u64 = 0;
 
-pub fn install_current_kernel_stack(stack_top: u64) {
+/// Point the CPU at the task that is about to run: its kernel stack and its page tables
+///
+/// Switching CR3 here is safe because every address space contains the
+/// kernel half, so the code and kernel stack we are running on stay mapped.
+/// Must be called with interrupts disabled!!!
+pub fn install_task_env(env: TaskEnv) {
     unsafe {
-        CURRENT_KERNEL_STACK = stack_top;
+        CURRENT_KERNEL_STACK = env.stack_top;
     }
 
-    crate::gdt::set_rsp0(stack_top);
+    crate::gdt::set_rsp0(env.stack_top);
+
+    unsafe { address_space::switch_to(env.root) };
 }
 
-fn schedule_from_interrupt(interrupted_rsp: u64) -> (u64, Option<u64>) {
+fn schedule_from_interrupt(interrupted_rsp: u64) -> (u64, Option<TaskEnv>) {
     let mut scheduler = SCHEDULER.try_lock().unwrap();
 
     if !scheduler.is_initialized() {
@@ -27,21 +36,21 @@ fn schedule_from_interrupt(interrupted_rsp: u64) -> (u64, Option<u64>) {
     }
 
     let next_rsp = scheduler.schedule(interrupted_rsp);
-    let next_stack_top = scheduler
-        .current_kernel_stack_top()
-        .expect("scheduler selected a task without a kernel stack");
+    let env = scheduler
+        .current_env()
+        .expect("scheduler selected a task without an env");
 
-    (next_rsp, Some(next_stack_top))
+    (next_rsp, Some(env))
 }
 
 /// LAPIC timer handler. Receives the actual saved RSP and returns the RSP to
 /// restore. It is called with interrupts disabled by the interrupt gate.
 #[unsafe(no_mangle)]
 pub extern "C" fn timer_tick(interrupted_rsp: u64) -> u64 {
-    let (next_rsp, next_stack_top) = schedule_from_interrupt(interrupted_rsp);
+    let (next_rsp, next_env) = schedule_from_interrupt(interrupted_rsp);
 
-    if let Some(stack_top) = next_stack_top {
-        install_current_kernel_stack(stack_top);
+    if let Some(env) = next_env {
+        install_task_env(env);
     }
 
     end_interrupt();
@@ -51,10 +60,10 @@ pub extern "C" fn timer_tick(interrupted_rsp: u64) -> u64 {
 /// Software-yield handler
 #[unsafe(no_mangle)]
 pub extern "C" fn yield_tick(interrupted_rsp: u64) -> u64 {
-    let (next_rsp, next_stack_top) = schedule_from_interrupt(interrupted_rsp);
+    let (next_rsp, next_env) = schedule_from_interrupt(interrupted_rsp);
 
-    if let Some(stack_top) = next_stack_top {
-        install_current_kernel_stack(stack_top);
+    if let Some(env) = next_env {
+        install_task_env(env);
     }
 
     next_rsp
@@ -112,17 +121,15 @@ pub unsafe fn switch_to_first_task() -> ! {
     use crate::tasks::{scheduler::with_scheduler, task::TaskType};
     use core::arch::asm;
 
-    let (saved_rsp, stack_top, task_type) = with_scheduler(|scheduler| {
+    let (saved_rsp, env, task_type) = with_scheduler(|scheduler| {
         (
             scheduler.current_saved_rsp().expect("No task to run"),
-            scheduler
-                .current_kernel_stack_top()
-                .expect("No kernel stack"),
+            scheduler.current_env().expect("No task env"),
             scheduler.current_task_type().expect("No task type"),
         )
     });
 
-    install_current_kernel_stack(stack_top);
+    install_task_env(env);
 
     let data_selector = match task_type {
         TaskType::User => crate::gdt::GDT.1.user_data.0 | 3,
