@@ -26,7 +26,9 @@ const KERNEL_BASE: u64 = 0xFFFF_FFFF_8000_0000;
 
 // Keep all dynamically allocated bootloader mappings in the upper half
 const DYNAMIC_RANGE_START: u64 = 0xFFFF_8000_0000_0000;
-const DYNAMIC_RANGE_END: u64 = KERNEL_BASE - 0x1000;
+// Reserve PML4 entry 510 for MMIO.
+const MMIO_WINDOW_START: u64 = 0xFFFF_FF00_0000_0000;
+const DYNAMIC_RANGE_END: u64 = MMIO_WINDOW_START - 0x1000;
 
 static BOOTLOADER_CONFIG: BootloaderConfig = {
     let mut config = BootloaderConfig::new_default();
