@@ -11,23 +11,20 @@ use core::panic::PanicInfo;
 use bootloader_api::{BootInfo, BootloaderConfig, config::Mapping, entry_point};
 
 use kernel::{
-    // framebuffer::Framebuffer,
-    // graphics::test_framebuffer,
-    mm::{allocator, memory::BootInfoFrameAllocator, user::BuddyFrameAllocator},
+    mm::{allocator, memory::BootInfoFrameAllocator, mmio::MMIO_SLOT, user::BuddyFrameAllocator},
     serial_println,
     tasks::{scheduler::with_scheduler, switch::switch_to_first_task, task::Task},
 };
 use x86_64::VirtAddr;
 use x86_64::instructions::interrupts;
 
-// Standard x86-64 higher-half kernel base
-// This is in PML4 entry 511, matching the kernel code model
-const KERNEL_BASE: u64 = 0xFFFF_FFFF_8000_0000;
+// PML4 entry 510
+const KERNEL_BASE: u64 = 0xFFFF_FF00_0000_0000;
+// Reserve PML4 entry 511 for MMIO.
+const MMIO_WINDOW_START: u64 = ((MMIO_SLOT as u64) << 39) | 0xFFFF_0000_0000_0000;
 
 // Keep all dynamically allocated bootloader mappings in the upper half
 const DYNAMIC_RANGE_START: u64 = 0xFFFF_8000_0000_0000;
-// Reserve PML4 entry 510 for MMIO.
-const MMIO_WINDOW_START: u64 = 0xFFFF_FF00_0000_0000;
 const DYNAMIC_RANGE_END: u64 = MMIO_WINDOW_START - 0x1000;
 
 static BOOTLOADER_CONFIG: BootloaderConfig = {
@@ -133,6 +130,9 @@ fn main(boot_info: &'static mut BootInfo) -> ! {
         "reference count is {} now",
         Rc::strong_count(&cloned_reference)
     );
+
+    unsafe { kernel::mm::address_space::init(phys_mem_offset) };
+    kernel::mm::mmio::init().expect("Failed to init mmio");
 
     serial_println!("Initializing APIC...");
     unsafe {

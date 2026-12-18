@@ -6,7 +6,9 @@ use x86_64::{
     structures::paging::{FrameAllocator, Mapper, PhysFrame, Size4KiB},
 };
 
-use crate::{drivers::acpi::read_acpi_tables, interrupts::InterruptIndex, serial_println};
+use crate::{
+    drivers::acpi::read_acpi_tables, interrupts::InterruptIndex, mm::mmio, serial_println,
+};
 
 const TIMER_DIV: u32 = 50_000;
 
@@ -171,11 +173,10 @@ fn map_apic(
     mapper: &mut impl Mapper<Size4KiB>,
     frame_allocator: &mut impl FrameAllocator<Size4KiB>,
 ) -> VirtAddr {
-    use x86_64::structures::paging::Page;
     use x86_64::structures::paging::PageTableFlags as Flags;
 
     let physical_address = PhysAddr::new(physical_address);
-    let page = Page::containing_address(VirtAddr::new(physical_address.as_u64()));
+    let page = mmio::reserve_page();
     let frame = PhysFrame::containing_address(physical_address);
 
     let flags = Flags::PRESENT | Flags::WRITABLE | Flags::NO_CACHE;
@@ -187,7 +188,7 @@ fn map_apic(
             .flush();
     }
 
-    page.start_address()
+    page.start_address() + (physical_address.as_u64() & 0xFFF)
 }
 
 pub fn end_interrupt() {

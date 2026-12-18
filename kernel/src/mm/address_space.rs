@@ -44,6 +44,9 @@ use crate::mm::allocator;
 /// PML4 slots that belong to userspace.
 pub const USER_SLOTS: Range<usize> = 0..256;
 
+/// First address that is NOT user space
+pub const USER_SPACE_LIMIT: u64 = (USER_SLOTS.end as u64) << 39;
+
 const FRAME_SIZE: usize = 4096;
 
 // TODO: is this needed?
