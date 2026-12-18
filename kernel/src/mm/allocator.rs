@@ -184,3 +184,14 @@ pub fn allocate_frame() -> Option<PhysFrame<Size4KiB>> {
         None
     }
 }
+
+/// Return a physical frame to the buddy allocator.
+///
+/// # Safety
+/// The caller must not use the frame afterwards, and it must have come from allocate_frame
+pub fn deallocate_frame(frame: PhysFrame<Size4KiB>) {
+    let mut provider = PAGE_ALLOCATOR.lock();
+    if let Some(p) = provider.as_mut() {
+        p.frame_allocator.free_frame(frame);
+    }
+}

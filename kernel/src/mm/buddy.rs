@@ -174,6 +174,13 @@ impl BuddyAllocator {
         }
     }
 
+    /// Return a frame obtained from allocate_frame() to the allocator.
+    pub fn free_frame(&mut self, frame: PhysFrame<Size4KiB>) {
+        let virt = frame.start_address().as_u64() as usize + self.offset;
+        // SAFETY: the frame came from this allocator and is no longer used
+        unsafe { self.dealloc(virt as *mut u8, 0) };
+    }
+
     /// Adds a free frame (order 0) to the allocator.
     /// This is used during initialization to feed memory into the system.
     ///
